@@ -1,0 +1,246 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum Role {
+  TEAM
+  ADMIN
+}
+
+enum TeamStatus {
+  ELIGIBLE
+  DISQUALIFIED
+  WITHDRAWN
+}
+
+enum EventPhase {
+  LOBBY
+  PHASE1
+  BREAK
+  PHASE2
+  FINISHED
+}
+
+enum ProblemPhase {
+  PHASE1
+  PHASE2
+}
+
+enum ProblemTier {
+  A
+  B
+  C
+}
+
+enum AnswerType {
+  INTEGER
+  DECIMAL
+  STRING
+}
+
+enum SubmissionStatus {
+  CORRECT
+  WRONG
+  INVALID_FORMAT
+  VOIDED
+}
+
+enum KnockoutRound {
+  QF
+  SF
+  FINAL
+}
+
+enum MatchStatus {
+  PENDING
+  VOTING
+  IN_PROGRESS
+  PAUSED
+  COMPLETED
+}
+
+enum GameStatus {
+  VOTING
+  PLAYING
+  SOLVED
+  UNSOLVED
+  REPLAYED
+}
+
+model Team {
+  id                String     @id @default(cuid())
+  teamName          String     @unique
+  username          String     @unique
+  passwordHash      String
+  encryptedPassword String?
+  role              Role       @default(TEAM)
+  status            TeamStatus @default(ELIGIBLE)
+  leaderName        String
+  leaderEmail       String
+  leaderPhone       String
+  leaderCollege     String     @default("")
+  membersJson       Json       // Array of { name, college, email, phone }
+  credentialsSentAt DateTime?
+  lastLoginAt       DateTime?
+  createdAt         DateTime   @default(now())
+  updatedAt         DateTime   @updatedAt
+
+  setLocks       TeamSetLock[]
+  submissions    Submission[]
+  matchesAsTeamA KnockoutMatch[] @relation("MatchTeamA")
+  matchesAsTeamB KnockoutMatch[] @relation("MatchTeamB")
+  matchesWon     KnockoutMatch[] @relation("MatchWinner")
+  gamesWon       KnockoutGame[]  @relation("GameWinner")
+}
+
+model EventState {
+  id                  String     @id @default("singleton")
+  currentPhase        EventPhase @default(LOBBY)
+  phase1StartsAt      DateTime?
+  phase1EndsAt        DateTime?
+  phase1PausedAt      DateTime?
+  phase1TotalPausedMs Int        @default(0)
+  aiAllowedInFinal    Boolean    @default(false)
+  updatedAt           DateTime   @updatedAt
+}
+
+model ProblemSet {
+  id        String    @id @default(cuid())
+  setNumber Int       @unique // 1..10
+  topic     String
+  opensAt   DateTime?
+  closesAt  DateTime?
+  isVoided  Boolean   @default(false)
+  createdAt DateTime  @default(now())
+
+  problems  Problem[]
+  teamLocks TeamSetLock[]
+}
+
+model Problem {
+  id               String         @id @default(cuid())
+  phase            ProblemPhase
+  setId            String?
+  tier             ProblemTier?   // A, B, C for Phase 1
+  knockoutRound    KnockoutRound? // QF, SF, FINAL for Phase 2
+  category         String?        // For Phase 2 category voting
+  difficultyLevel  Int            @default(1)
+  weight           Int          @default(0) // Phase 1 weights (10/15/25, 15/22/38, 20/30/50)
+  title            String
+  statementMd      String
+  answerType       AnswerType
+  decimalPrecision Int?         // Required precision when answerType == DECIMAL
+  caseSensitive    Boolean      @default(false)
+  acceptedAnswers  String[]     // Supports multiple valid answers per Section 11.3
+  isVoided         Boolean      @default(false)
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+
+  set           ProblemSet?    @relation(fields: [setId], references: [id], onDelete: Cascade)
+  teamLocks     TeamSetLock[]
+  submissions   Submission[]
+  knockoutGames KnockoutGame[]
+
+  @@unique([setId, tier])
+}
+
+model TeamSetLock {
+  id         String    @id @default(cuid())
+  teamId     String
+  setId      String
+  problemId  String
+  lockedAt   DateTime  @default(now())
+  solvedAt   DateTime?
+  wrongCount Int       @default(0)
+  finalFlags Int       @default(0)
+
+  team    Team       @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  set     ProblemSet @relation(fields: [setId], references: [id], onDelete: Cascade)
+  problem Problem    @relation(fields: [problemId], references: [id], onDelete: Cascade)
+
+  @@unique([teamId, setId])
+}
+
+model Submission {
+  id              String           @id @default(cuid())
+  teamId          String
+  problemId       String
+  matchId         String?
+  rawInput        String
+  normalizedInput String
+  status          SubmissionStatus
+  submittedAt     DateTime         @default(now())
+  ipAddress       String?
+
+  team    Team           @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  problem Problem        @relation(fields: [problemId], references: [id], onDelete: Cascade)
+  match   KnockoutMatch? @relation(fields: [matchId], references: [id], onDelete: SetNull)
+
+  @@index([teamId, submittedAt])
+  @@index([problemId, status])
+}
+
+model KnockoutMatch {
+  id          String        @id @default(cuid())
+  round       KnockoutRound
+  bracketSlot Int           // QF: 1..4, SF: 1..2, FINAL: 1
+  teamAId     String
+  teamBId     String
+  teamASeed   Int
+  teamBSeed   Int
+  teamAScore  Int           @default(0)
+  teamBScore  Int           @default(0)
+  bestOf      Int           // 3 for QF/SF, 5 for FINAL
+  status      MatchStatus   @default(PENDING)
+  winnerId    String?
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  teamA       Team           @relation("MatchTeamA", fields: [teamAId], references: [id])
+  teamB       Team           @relation("MatchTeamB", fields: [teamBId], references: [id])
+  winner      Team?          @relation("MatchWinner", fields: [winnerId], references: [id])
+  games       KnockoutGame[]
+  submissions Submission[]
+
+  @@unique([round, bracketSlot])
+}
+
+model KnockoutGame {
+  id                String     @id @default(cuid())
+  matchId           String
+  gameNumber        Int        // 1..5 or tie-break
+  isTiebreak        Boolean    @default(false)
+  offeredCategories Json       // Array of 3 category strings in shown order
+  teamARanking      Json?      // Array of 3 category strings ranked 1st..3rd
+  teamBRanking      Json?      // Array of 3 category strings ranked 1st..3rd
+  voteEndsAt        DateTime?
+  chosenCategory    String?
+  problemId         String?
+  problemStartsAt   DateTime?
+  problemEndsAt     DateTime?
+  pausedAt          DateTime?
+  winnerTeamId      String?
+  status            GameStatus @default(VOTING)
+  createdAt         DateTime   @default(now())
+  updatedAt         DateTime   @updatedAt
+
+  match      KnockoutMatch @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  problem    Problem?      @relation(fields: [problemId], references: [id])
+  winnerTeam Team?         @relation("GameWinner", fields: [winnerTeamId], references: [id])
+
+  @@unique([matchId, gameNumber])
+}
+
+model Announcement {
+  id          String   @id @default(cuid())
+  title       String
+  bodyMd      String
+  targetPhase String   @default("ALL") // ALL, PHASE1, PHASE2
+  createdAt   DateTime @default(now())
+}

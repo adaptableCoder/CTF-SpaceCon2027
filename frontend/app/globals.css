@@ -1,0 +1,103 @@
+@import "tailwindcss";
+@import "katex/dist/katex.min.css";
+
+:root {
+  --brand-midnight: #37455F;
+  --brand-navy: #3B4F7C;
+  --brand-naval: #2F5B90;
+  --brand-pacific: #5A81B6;
+  --brand-sky: #AFC9DE;
+  --brand-prune: #953F4A;
+  --brand-ember: #DC5849;
+  --brand-rouge: #B94B4E;
+  --brand-gossamer: #F7EBE3;
+  --brand-blush: #F7EBE1;
+  --brand-summer-blush: #EADED5;
+  --brand-fresh-fuel: #E8DFCF;
+  --brand-peach: #F6ECDF;
+  --brand-parchment: #F0E8D4;
+  --brand-linen: #EEE4CE;
+  --brand-lace: #EEE2CB;
+  --brand-emerald: #00946B;
+  --brand-teal: #007969;
+  --brand-lotus: #ACE3D2;
+}
+
+body {
+  font-family: 'Montserrat', system-ui, -apple-system, sans-serif;
+}
+
+.font-mythic {
+  font-family: 'Cinzel Decorative', Georgia, serif;
+}
+
+.mythic-bg {
+  background:
+    radial-gradient(ellipse at 15% 10%, rgba(220, 88, 73, 0.16), transparent 45%),
+    radial-gradient(ellipse at 85% 15%, rgba(47, 91, 144, 0.28), transparent 50%),
+    radial-gradient(ellipse at 50% 90%, rgba(0, 148, 107, 0.12), transparent 50%),
+    #0b1120;
+}
+
+.beige-workspace {
+  background-color: #F7EBE3;
+  color: #1f1a17;
+}
+
+@keyframes landingFadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes landingKenBurns {
+  0% {
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+  50% {
+    transform: scale(1.06) translate3d(-1%, -1%, 0);
+  }
+  100% {
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+}
+
+.landing-fade-up {
+  animation: landingFadeUp 0.75s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.landing-delay-1 {
+  animation-delay: 0.1s;
+}
+
+.landing-delay-2 {
+  animation-delay: 0.2s;
+}
+
+.landing-delay-3 {
+  animation-delay: 0.32s;
+}
+
+.landing-ken-burns {
+  animation: landingKenBurns 22s ease-in-out infinite;
+}
+
+@keyframes scrollCuePulse {
+  0%, 100% {
+    transform: translateY(0);
+    opacity: 0.6;
+  }
+  50% {
+    transform: translateY(6px);
+    opacity: 1;
+  }
+}
+
+.landing-scroll-cue {
+  animation: scrollCuePulse 2.2s ease-in-out infinite;
+}
