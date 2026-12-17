@@ -67,12 +67,51 @@ export async function computePhase1Leaderboard(): Promise<RankedStanding[]> {
   }));
 }
 
-export async function broadcastLeaderboard(): Promise<void> {
+let broadcastTimer: NodeJS.Timeout | null = null;
+let broadcastInFlight = false;
+let broadcastPending = false;
+
+async function runBroadcast(): Promise<void> {
   const io = getIO();
   if (!io) return;
-  const leaderboard = await computePhase1Leaderboard();
-  io.to('global').emit('leaderboard:update', {
-    leaderboard,
-    serverTime: new Date().toISOString(),
-  });
+  if (broadcastInFlight) {
+    broadcastPending = true;
+    return;
+  }
+
+  broadcastInFlight = true;
+  try {
+    const eventState = await prisma.eventState.findUnique({ where: { id: 'singleton' } });
+    if (!eventState?.leaderboardPublished) {
+      io.to('global').emit('leaderboard:update', {
+        published: false,
+        leaderboard: [],
+        serverTime: new Date().toISOString(),
+      });
+      return;
+    }
+
+    const leaderboard = await computePhase1Leaderboard();
+    io.to('global').emit('leaderboard:update', {
+      published: true,
+      leaderboard,
+      serverTime: new Date().toISOString(),
+    });
+  } catch (err) {
+    console.error('Failed to broadcast leaderboard:', err);
+  } finally {
+    broadcastInFlight = false;
+    if (broadcastPending) {
+      broadcastPending = false;
+      void runBroadcast();
+    }
+  }
+}
+
+export async function broadcastLeaderboard(): Promise<void> {
+  if (broadcastTimer) return;
+  broadcastTimer = setTimeout(() => {
+    broadcastTimer = null;
+    void runBroadcast();
+  }, 250);
 }

@@ -22,42 +22,55 @@ export default function KnockoutPage() {
   const [answer, setAnswer] = useState('');
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error' | 'warn'; text: string } | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const loadBracket = useCallback(async () => {
     if (!token) return;
-    const res = await apiFetch<{ matches: KnockoutMatch[]; serverTime: string }>(
-      '/api/phase2/bracket',
-      { token }
-    );
-    setMatches(res.matches);
-    syncServerTime(res.serverTime);
-
-    setSelectedMatchId((prev) => {
-      if (prev && res.matches.some((m) => m.id === prev)) return prev;
-      const myMatch = res.matches.find(
-        (m) => (m.teamAId === team?.id || m.teamBId === team?.id) && m.status !== 'COMPLETED'
+    try {
+      setLoadError(null);
+      const res = await apiFetch<{ matches: KnockoutMatch[]; serverTime: string }>(
+        '/api/phase2/bracket',
+        { token }
       );
-      return myMatch?.id ?? res.matches[0]?.id ?? null;
-    });
+      setMatches(res.matches);
+      syncServerTime(res.serverTime);
+
+      setSelectedMatchId((prev) => {
+        if (prev && res.matches.some((m) => m.id === prev)) return prev;
+        const myMatch = res.matches.find(
+          (m) => (m.teamAId === team?.id || m.teamBId === team?.id) && m.status !== 'COMPLETED'
+        );
+        return myMatch?.id ?? res.matches[0]?.id ?? null;
+      });
+    } catch (err) {
+      console.error(err);
+      setLoadError(err instanceof Error ? err.message : 'Failed to load knockout bracket. Please retry.');
+    }
   }, [token, team?.id, syncServerTime]);
 
   const loadMatchDetail = useCallback(
     async (matchId: string) => {
       if (!token) return;
-      const res = await apiFetch<{ match: KnockoutMatch; serverTime: string }>(
-        `/api/phase2/matches/${matchId}`,
-        { token }
-      );
-      setActiveMatch(res.match);
-      syncServerTime(res.serverTime);
-
-      const currentGame = res.match.games[res.match.games.length - 1];
-      if (currentGame?.status === 'VOTING') {
-        setRanking((prev) =>
-          prev.length === 3 && currentGame.offeredCategories.every((c) => prev.includes(c))
-            ? prev
-            : currentGame.offeredCategories
+      try {
+        setLoadError(null);
+        const res = await apiFetch<{ match: KnockoutMatch; serverTime: string }>(
+          `/api/phase2/matches/${matchId}`,
+          { token }
         );
+        setActiveMatch(res.match);
+        syncServerTime(res.serverTime);
+
+        const currentGame = res.match.games[res.match.games.length - 1];
+        if (currentGame?.status === 'VOTING') {
+          setRanking((prev) =>
+            prev.length === 3 && currentGame.offeredCategories.every((c) => prev.includes(c))
+              ? prev
+              : currentGame.offeredCategories
+          );
+        }
+      } catch (err) {
+        console.error(err);
+        setLoadError(err instanceof Error ? err.message : 'Failed to load match details. Please retry.');
       }
     },
     [token, syncServerTime]
@@ -86,6 +99,12 @@ export default function KnockoutPage() {
       void loadMatchDetail(selectedMatchId);
     };
 
+    const onConnect = () => {
+      socket.emit('match:join', selectedMatchId);
+      refresh();
+    };
+
+    socket.on('connect', onConnect);
     socket.on('bracket:updated', refresh);
     socket.on('match:vote_started', refresh);
     socket.on('match:vote_submitted', refresh);
@@ -102,6 +121,7 @@ export default function KnockoutPage() {
 
     return () => {
       socket.emit('match:leave', selectedMatchId);
+      socket.off('connect', onConnect);
       socket.off('bracket:updated', refresh);
       socket.off('match:vote_started', refresh);
       socket.off('match:vote_submitted', refresh);
@@ -209,6 +229,22 @@ export default function KnockoutPage() {
             <p className="text-xs text-[#6b5e54]">1v1 head-to-head • 60s category vote • 10m live race</p>
           </div>
         </div>
+
+        {loadError && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#C83D3C]/30 bg-[#C83D3C]/10 px-4 py-3 text-sm text-[#953F4A]">
+            <span>{loadError}</span>
+            <button
+              type="button"
+              onClick={() => {
+                void loadBracket();
+                if (selectedMatchId) void loadMatchDetail(selectedMatchId);
+              }}
+              className="rounded-lg bg-[#1f1a17] px-3 py-1.5 text-xs font-medium text-[#F7EBE3] hover:bg-[#382f2a]"
+            >
+              Retry
+            </button>
+          </div>
+        )}
 
         {matches.length === 0 ? (
           <div className="rounded-xl border border-[#EADED5] bg-white p-12 text-center text-[#786a5e]">
@@ -403,7 +439,7 @@ export default function KnockoutPage() {
                               className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#1f1a17] px-5 py-2.5 text-sm font-medium text-[#F7EBE3] hover:bg-[#382f2a] disabled:opacity-40"
                             >
                               <Send className="h-4 w-4" />
-                              Submit
+                              {submitting ? 'Submitting...' : 'Submit'}
                             </button>
                           </div>
                         </form>

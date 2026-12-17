@@ -28,6 +28,7 @@ export interface EventState {
   phase1PausedAt: string | null;
   phase1TotalPausedMs: number;
   aiAllowedInFinal: boolean;
+  leaderboardPublished: boolean;
 }
 
 export interface Phase1ProblemOption {

@@ -9,6 +9,7 @@ import { broadcastLeaderboard, computePhase1Leaderboard } from '../services/lead
 import { getIO } from '../sockets';
 
 const router = Router();
+const SUBMISSION_GRACE_MS = 60 * 1000;
 
 router.use(requireAuth);
 
@@ -144,7 +145,11 @@ router.post('/sets/:setId/open', requireTeam, async (req, res) => {
     res.status(403).json({ error: 'Phase 1 is currently paused by organisers' });
     return;
   }
-  if (eventState.phase1EndsAt && new Date() > eventState.phase1EndsAt) {
+  const now = new Date();
+  if (
+    eventState.phase1EndsAt &&
+    now.getTime() > eventState.phase1EndsAt.getTime() + SUBMISSION_GRACE_MS
+  ) {
     res.status(403).json({ error: 'Phase 1 has ended' });
     return;
   }
@@ -162,12 +167,14 @@ router.post('/sets/:setId/open', requireTeam, async (req, res) => {
     res.status(400).json({ error: 'This problem or set has been voided' });
     return;
   }
-  const now = new Date();
   if (problem.set.opensAt && now < problem.set.opensAt) {
     res.status(403).json({ error: 'This set has not opened yet' });
     return;
   }
-  if (problem.set.closesAt && now > problem.set.closesAt) {
+  if (
+    problem.set.closesAt &&
+    now.getTime() > problem.set.closesAt.getTime() + SUBMISSION_GRACE_MS
+  ) {
     res.status(403).json({ error: 'This set has closed' });
     return;
   }
@@ -241,7 +248,10 @@ router.post('/sets/:setId/submit', requireTeam, submissionRateLimiter, async (re
     res.status(403).json({ error: 'Phase 1 is currently paused by organisers' });
     return;
   }
-  if (eventState.phase1EndsAt && now > eventState.phase1EndsAt) {
+  if (
+    eventState.phase1EndsAt &&
+    now.getTime() > eventState.phase1EndsAt.getTime() + SUBMISSION_GRACE_MS
+  ) {
     res.status(403).json({ error: 'Phase 1 has ended' });
     return;
   }
@@ -261,7 +271,10 @@ router.post('/sets/:setId/submit', requireTeam, submissionRateLimiter, async (re
     if (lock.set.opensAt && now < lock.set.opensAt) {
       return { status: 403 as const, body: { error: 'This set has not opened yet' } };
     }
-    if (lock.set.closesAt && now > lock.set.closesAt) {
+    if (
+      lock.set.closesAt &&
+      now.getTime() > lock.set.closesAt.getTime() + SUBMISSION_GRACE_MS
+    ) {
       return { status: 403 as const, body: { error: 'This set has closed' } };
     }
     if (lock.solvedAt) {
@@ -356,8 +369,13 @@ router.post('/sets/:setId/submit', requireTeam, submissionRateLimiter, async (re
 });
 
 router.get('/leaderboard', async (_req, res) => {
-  const leaderboard = await computePhase1Leaderboard();
+  const eventState = await prisma.eventState.findUnique({ where: { id: 'singleton' } });
+  const published = Boolean(eventState?.leaderboardPublished);
+  const leaderboard = published ? await computePhase1Leaderboard() : [];
+
   res.json({
+    published,
+    currentPhase: eventState?.currentPhase ?? 'LOBBY',
     leaderboard,
     serverTime: new Date().toISOString(),
   });

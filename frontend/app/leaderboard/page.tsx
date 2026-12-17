@@ -2,25 +2,40 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Trophy } from 'lucide-react';
+import { Lock, Trophy } from 'lucide-react';
 import { useAuth } from '@/components/AuthProvider';
 import { ParticipantShell } from '@/components/ParticipantShell';
 import { apiFetch } from '@/lib/api';
-import { LeaderboardEntry } from '@/lib/types';
+import { EventPhase, EventState, LeaderboardEntry } from '@/lib/types';
 
 export default function LeaderboardPage() {
   const { token, team, loading, socket, syncServerTime } = useAuth();
   const router = useRouter();
   const [entries, setEntries] = useState<LeaderboardEntry[]>([]);
+  const [published, setPublished] = useState<boolean>(false);
+  const [currentPhase, setCurrentPhase] = useState<EventPhase>('LOBBY');
+  const [fetching, setFetching] = useState<boolean>(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const loadLeaderboard = useCallback(async () => {
     if (!token) return;
-    const res = await apiFetch<{ leaderboard: LeaderboardEntry[]; serverTime: string }>(
-      '/api/phase1/leaderboard',
-      { token }
-    );
-    setEntries(res.leaderboard);
-    syncServerTime(res.serverTime);
+    try {
+      setLoadError(null);
+      const res = await apiFetch<{
+        published: boolean;
+        currentPhase: EventPhase;
+        leaderboard: LeaderboardEntry[];
+        serverTime: string;
+      }>('/api/phase1/leaderboard', { token });
+      setPublished(res.published);
+      setCurrentPhase(res.currentPhase);
+      setEntries(res.leaderboard);
+      syncServerTime(res.serverTime);
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : 'Failed to load standings. Please retry.');
+    } finally {
+      setFetching(false);
+    }
   }, [token, syncServerTime]);
 
   useEffect(() => {
@@ -33,15 +48,40 @@ export default function LeaderboardPage() {
 
   useEffect(() => {
     if (!socket) return;
-    const onUpdate = (payload: { leaderboard: LeaderboardEntry[]; serverTime: string }) => {
+    const onUpdate = (payload: {
+      published?: boolean;
+      leaderboard: LeaderboardEntry[];
+      serverTime: string;
+    }) => {
+      if (typeof payload.published === 'boolean') {
+        setPublished(payload.published);
+      }
       setEntries(payload.leaderboard);
       syncServerTime(payload.serverTime);
     };
-    socket.on('leaderboard:update', onUpdate);
-    return () => {
-      socket.off('leaderboard:update', onUpdate);
+    const onEventUpdated = (payload: { eventState: EventState; serverTime: string }) => {
+      setCurrentPhase(payload.eventState.currentPhase);
+      setPublished(Boolean(payload.eventState.leaderboardPublished));
+      syncServerTime(payload.serverTime);
+      if (payload.eventState.leaderboardPublished) {
+        void loadLeaderboard();
+      } else {
+        setEntries([]);
+      }
     };
-  }, [socket, syncServerTime]);
+    const onConnect = () => {
+      void loadLeaderboard();
+    };
+
+    socket.on('connect', onConnect);
+    socket.on('leaderboard:update', onUpdate);
+    socket.on('event:updated', onEventUpdated);
+    return () => {
+      socket.off('connect', onConnect);
+      socket.off('leaderboard:update', onUpdate);
+      socket.off('event:updated', onEventUpdated);
+    };
+  }, [socket, syncServerTime, loadLeaderboard]);
 
   if (loading || !team) return null;
 
@@ -58,7 +98,39 @@ export default function LeaderboardPage() {
           </div>
         </div>
 
-        <div className="overflow-x-auto rounded-xl border border-[#EADED5] bg-white">
+        {loadError && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#C83D3C]/30 bg-[#C83D3C]/10 px-4 py-3 text-sm text-[#953F4A]">
+            <span>{loadError}</span>
+            <button
+              type="button"
+              onClick={() => void loadLeaderboard()}
+              className="rounded-lg bg-[#1f1a17] px-3 py-1.5 text-xs font-medium text-[#F7EBE3] hover:bg-[#382f2a]"
+            >
+              Retry
+            </button>
+          </div>
+        )}
+
+        {fetching ? (
+          <div className="rounded-xl border border-[#EADED5] bg-white p-10 text-center text-sm text-[#786a5e]">
+            Loading standings...
+          </div>
+        ) : !published ? (
+          <div className="rounded-xl border border-[#EADED5] bg-white p-12 text-center space-y-3">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full border border-[#E8DFCF] bg-[#F7EBE1]">
+              <Lock className="h-5 w-5 text-[#953F4A]" />
+            </div>
+            <h2 className="text-lg font-semibold text-[#1f1a17]">
+              Standings Are Currently Hidden
+            </h2>
+            <p className="mx-auto max-w-md text-sm text-[#6b5e54]">
+              {currentPhase === 'PHASE1'
+                ? 'Phase 1 is currently underway. Full standings will be revealed by the organisers once the round concludes and results are finalized.'
+                : 'The full Phase 1 leaderboard is hidden for now and will be published here by the organisers when ready.'}
+            </p>
+          </div>
+        ) : (
+          <div className="overflow-x-auto rounded-xl border border-[#EADED5] bg-white">
           <table className="w-full min-w-[600px] text-left text-sm">
             <thead className="border-b border-[#EADED5] bg-[#F7EBE1] text-xs uppercase tracking-wider text-[#6b5e54]">
               <tr>
@@ -117,6 +189,7 @@ export default function LeaderboardPage() {
             </tbody>
           </table>
         </div>
+        )}
       </main>
     </ParticipantShell>
   );

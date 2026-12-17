@@ -22,6 +22,10 @@ export const loginRateLimiter = rateLimit({
   max: 15,
   standardHeaders: true,
   legacyHeaders: false,
+  keyGenerator: (req: Request) => {
+    const username = typeof req.body?.username === 'string' ? req.body.username.trim().toLowerCase() : '';
+    return username ? `${ipKeyGenerator(req.ip ?? '')}:${username}` : ipKeyGenerator(req.ip ?? '');
+  },
   message: {
     error: 'Too many login attempts. Please wait a minute.',
   },

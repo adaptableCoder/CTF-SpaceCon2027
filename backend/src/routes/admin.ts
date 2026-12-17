@@ -346,6 +346,7 @@ const updateEventSchema = z.object({
   currentPhase: z.enum(['LOBBY', 'PHASE1', 'BREAK', 'PHASE2', 'FINISHED']).optional(),
   phase1DurationMinutes: z.number().int().positive().optional(),
   aiAllowedInFinal: z.boolean().optional(),
+  leaderboardPublished: z.boolean().optional(),
 });
 
 router.patch('/event', async (req, res) => {
@@ -376,6 +377,9 @@ router.patch('/event', async (req, res) => {
   if (parsed.data.aiAllowedInFinal !== undefined) {
     data.aiAllowedInFinal = parsed.data.aiAllowedInFinal;
   }
+  if (parsed.data.leaderboardPublished !== undefined) {
+    data.leaderboardPublished = parsed.data.leaderboardPublished;
+  }
 
   const eventState = await prisma.eventState.upsert({
     where: { id: 'singleton' },
@@ -388,7 +392,27 @@ router.patch('/event', async (req, res) => {
     serverTime: now.toISOString(),
   });
 
+  if (parsed.data.leaderboardPublished !== undefined) {
+    void broadcastLeaderboard();
+  }
+
   res.json({ eventState, serverTime: now.toISOString() });
+});
+
+router.get('/leaderboard', async (_req, res) => {
+  const [eventState, leaderboard] = await Promise.all([
+    prisma.eventState.upsert({
+      where: { id: 'singleton' },
+      update: {},
+      create: { id: 'singleton' },
+    }),
+    computePhase1Leaderboard(),
+  ]);
+  res.json({
+    eventState,
+    leaderboard,
+    serverTime: new Date().toISOString(),
+  });
 });
 
 router.post('/phase1/pause', async (_req, res) => {

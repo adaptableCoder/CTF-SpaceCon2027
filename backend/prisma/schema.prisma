@@ -105,9 +105,10 @@ model EventState {
   phase1StartsAt      DateTime?
   phase1EndsAt        DateTime?
   phase1PausedAt      DateTime?
-  phase1TotalPausedMs Int        @default(0)
-  aiAllowedInFinal    Boolean    @default(false)
-  updatedAt           DateTime   @updatedAt
+  phase1TotalPausedMs  Int        @default(0)
+  aiAllowedInFinal     Boolean    @default(false)
+  leaderboardPublished Boolean    @default(false)
+  updatedAt            DateTime   @updatedAt
 }
 
 model ProblemSet {

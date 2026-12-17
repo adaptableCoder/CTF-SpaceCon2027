@@ -26,10 +26,12 @@ export default function DashboardPage() {
   const [answerInput, setAnswerInput] = useState('');
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error' | 'warn'; text: string } | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const loadSets = useCallback(async () => {
     if (!token) return;
     try {
+      setLoadError(null);
       const res = await apiFetch<{
         eventState: EventState | null;
         sets: ProblemSetItem[];
@@ -41,6 +43,7 @@ export default function DashboardPage() {
       setSelectedSetId((prev) => prev ?? res.sets[0]?.id ?? null);
     } catch (err) {
       console.error(err);
+      setLoadError(err instanceof Error ? err.message : 'Failed to load sets. Please retry.');
     }
   }, [token, syncServerTime]);
 
@@ -66,11 +69,13 @@ export default function DashboardPage() {
       void loadSets();
     };
 
+    socket.on('connect', onTeamSync);
     socket.on('event:updated', onEventUpdated);
     socket.on('team:set_locked', onTeamSync);
     socket.on('team:submission_result', onTeamSync);
 
     return () => {
+      socket.off('connect', onTeamSync);
       socket.off('event:updated', onEventUpdated);
       socket.off('team:set_locked', onTeamSync);
       socket.off('team:submission_result', onTeamSync);
@@ -173,6 +178,19 @@ export default function DashboardPage() {
             )}
           </div>
         </div>
+
+        {loadError && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#C83D3C]/30 bg-[#C83D3C]/10 px-4 py-3 text-sm text-[#953F4A]">
+            <span>{loadError}</span>
+            <button
+              type="button"
+              onClick={() => void loadSets()}
+              className="rounded-lg bg-[#1f1a17] px-3 py-1.5 text-xs font-medium text-[#F7EBE3] hover:bg-[#382f2a]"
+            >
+              Retry
+            </button>
+          </div>
+        )}
 
         {eventState?.currentPhase === 'LOBBY' ? (
           <div className="rounded-xl border border-[#EADED5] bg-white p-14 text-center">
@@ -342,7 +360,7 @@ export default function DashboardPage() {
                           className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#1f1a17] px-5 py-2.5 text-sm font-medium text-[#F7EBE3] hover:bg-[#382f2a] disabled:opacity-40"
                         >
                           <Send className="h-4 w-4" />
-                          Submit
+                          {submitting ? 'Submitting...' : 'Submit'}
                         </button>
                       </div>
                     </form>

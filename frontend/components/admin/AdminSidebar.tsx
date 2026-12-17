@@ -10,6 +10,7 @@ import {
   Megaphone,
   ScrollText,
   Swords,
+  Trophy,
   Users,
   X,
 } from 'lucide-react';
@@ -24,6 +25,7 @@ export const ADMIN_NAV_ITEMS: Array<{
   { id: 'problems', label: 'Problems Bank', icon: Layers },
   { id: 'teams', label: 'Import Teams', icon: Users },
   { id: 'event', label: 'Event & Timers', icon: Clock },
+  { id: 'leaderboard', label: 'Phase 1 Standings', icon: Trophy },
   { id: 'knockout', label: 'Knockout', icon: Swords },
   { id: 'broadcasts', label: 'Broadcasts', icon: Megaphone },
   { id: 'logs', label: 'Audit Logs', icon: ScrollText },

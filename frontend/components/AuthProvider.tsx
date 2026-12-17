@@ -2,7 +2,7 @@
 
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { io, Socket } from 'socket.io-client';
-import { apiFetch, SOCKET_URL } from '@/lib/api';
+import { apiFetch, ApiError, SOCKET_URL } from '@/lib/api';
 import { AdminUser, AuthUser, TeamInfo } from '@/lib/types';
 
 interface AuthContextValue {
@@ -64,7 +64,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const tasks: Promise<void>[] = [];
 
     if (savedTeam) {
-      tasks.push(
+      const fetchTeamSession = (): Promise<void> =>
         apiFetch<{ user: AuthUser; serverTime: string }>('/api/auth/me', { token: savedTeam })
           .then((res) => {
             if (res.user.role === 'TEAM') {
@@ -75,10 +75,31 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               localStorage.removeItem(TEAM_TOKEN_KEY);
             }
           })
-          .catch(() => {
-            localStorage.removeItem(TEAM_TOKEN_KEY);
-          })
-      );
+          .catch((err) => {
+            if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+              localStorage.removeItem(TEAM_TOKEN_KEY);
+              return;
+            }
+            // Transient network/timeout error: keep token in localStorage and retry once
+            return new Promise<void>((resolve) => setTimeout(resolve, 2000)).then(() =>
+              apiFetch<{ user: AuthUser; serverTime: string }>('/api/auth/me', { token: savedTeam })
+                .then((res) => {
+                  if (res.user.role === 'TEAM') {
+                    setToken(savedTeam);
+                    setTeam(res.user);
+                    syncServerTime(res.serverTime);
+                  } else {
+                    localStorage.removeItem(TEAM_TOKEN_KEY);
+                  }
+                })
+                .catch((retryErr) => {
+                  if (retryErr instanceof ApiError && (retryErr.status === 401 || retryErr.status === 403)) {
+                    localStorage.removeItem(TEAM_TOKEN_KEY);
+                  }
+                })
+            );
+          });
+      tasks.push(fetchTeamSession());
     }
 
     if (savedAdmin) {
@@ -93,8 +114,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               localStorage.removeItem(ADMIN_TOKEN_KEY);
             }
           })
-          .catch(() => {
-            localStorage.removeItem(ADMIN_TOKEN_KEY);
+          .catch((err) => {
+            if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+              localStorage.removeItem(ADMIN_TOKEN_KEY);
+            }
           })
       );
     }

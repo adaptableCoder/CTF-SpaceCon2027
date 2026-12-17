@@ -7,6 +7,7 @@ import { useAuth } from '@/components/AuthProvider';
 import { AdminLoginView } from '@/components/admin/AdminLoginView';
 import { AdminSidebar, ADMIN_NAV_ITEMS } from '@/components/admin/AdminSidebar';
 import { EventTab } from '@/components/admin/EventTab';
+import { StandingsTab } from '@/components/admin/StandingsTab';
 import { BroadcastsTab } from '@/components/admin/BroadcastsTab';
 import { TeamsTab } from '@/components/admin/TeamsTab';
 import { ProblemsTab } from '@/components/admin/ProblemsTab';
@@ -20,7 +21,7 @@ import {
   AdminTeam,
 } from '@/components/admin/types';
 import { apiFetch } from '@/lib/api';
-import { Announcement, EventState, KnockoutMatch } from '@/lib/types';
+import { Announcement, EventState, KnockoutMatch, LeaderboardEntry } from '@/lib/types';
 
 export default function AdminPage() {
   const { adminToken, admin, loading, logoutAdmin, syncServerTime } = useAuth();
@@ -30,6 +31,7 @@ export default function AdminPage() {
   const [busy, setBusy] = useState(false);
 
   const [eventState, setEventState] = useState<EventState | null>(null);
+  const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
   const [announcements, setAnnouncements] = useState<Announcement[]>([]);
   const [teams, setTeams] = useState<AdminTeam[]>([]);
   const [sets, setSets] = useState<AdminSet[]>([]);
@@ -49,6 +51,15 @@ export default function AdminPage() {
           );
           setEventState(evRes.eventState);
           syncServerTime(evRes.serverTime);
+        } else if (targetTab === 'leaderboard') {
+          const lbRes = await apiFetch<{
+            eventState: EventState;
+            leaderboard: LeaderboardEntry[];
+            serverTime: string;
+          }>('/api/admin/leaderboard', { token: adminToken });
+          setEventState(lbRes.eventState);
+          setLeaderboard(lbRes.leaderboard);
+          syncServerTime(lbRes.serverTime);
         } else if (targetTab === 'broadcasts') {
           const annRes = await apiFetch<{ announcements: Announcement[] }>(
             '/api/admin/announcements',
@@ -193,6 +204,14 @@ export default function AdminPage() {
 
         {tab === 'event' && (
           <EventTab token={adminToken} eventState={eventState} runAction={runAction} />
+        )}
+        {tab === 'leaderboard' && (
+          <StandingsTab
+            token={adminToken}
+            eventState={eventState}
+            leaderboard={leaderboard}
+            runAction={runAction}
+          />
         )}
         {tab === 'broadcasts' && (
           <BroadcastsTab token={adminToken} announcements={announcements} runAction={runAction} />

@@ -1,6 +1,6 @@
 import { AnswerType, KnockoutRound, TeamStatus } from '@/lib/types';
 
-export type AdminTab = 'event' | 'broadcasts' | 'teams' | 'problems' | 'knockout' | 'logs';
+export type AdminTab = 'event' | 'leaderboard' | 'broadcasts' | 'teams' | 'problems' | 'knockout' | 'logs';
 
 export interface TeamMember {
   name: string;
