@@ -22,7 +22,7 @@ export function ParticipantShell({ children }: { children: React.ReactNode }) {
       />
 
       {/* Mobile / Tablet Top Bar */}
-      <header className="sticky top-0 z-40 flex items-center justify-between border-b border-[#EADED5] bg-[#F7EBE1]/95 px-4 py-3 backdrop-blur-md xl:hidden">
+      <header className="sticky top-0 z-40 flex items-center justify-between border-b border-[#DDD0BE] bg-[#EDE0D0]/95 px-4 py-3 backdrop-blur-md xl:hidden">
         <div className="flex items-center gap-3">
           <button
             type="button"

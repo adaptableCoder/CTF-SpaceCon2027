@@ -118,8 +118,8 @@ export function BroadcastSidebar({
   }, [socket, mobileOpen, onUnreadChange]);
 
   const panelBody = (isMobileDrawer: boolean) => (
-    <div className="flex h-full flex-col border-l border-[#EADED5] bg-[#F7EBE1] text-[#1f1a17]">
-      <div className="flex items-center justify-between border-b border-[#EADED5] px-4 py-4">
+    <div className="flex h-full flex-col border-l border-[#DDD0BE] bg-[#EDE0D0] text-[#1f1a17]">
+      <div className="flex items-center justify-between border-b border-[#DDD0BE] bg-[#E6D7C4]/60 px-4 py-4">
         <div>
           <div className="inline-flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.16em] text-[#953F4A]">
             <ShieldCheck className="h-3.5 w-3.5" />
@@ -133,7 +133,7 @@ export function BroadcastSidebar({
             type="button"
             onClick={onCloseMobile}
             aria-label="Close broadcasts"
-            className="rounded-lg p-1 text-[#5c5047] hover:bg-[#EEE4CE]"
+            className="rounded-lg p-1 text-[#5c5047] hover:bg-[#DFCEBA]"
           >
             <X className="h-4 w-4" />
           </button>
@@ -142,7 +142,7 @@ export function BroadcastSidebar({
 
       <div className="flex-1 overflow-y-auto p-3 space-y-2.5">
         {announcements.length === 0 ? (
-          <div className="rounded-xl border border-[#EADED5] bg-white p-6 text-center">
+          <div className="rounded-xl border border-[#DDD0BE] bg-[#FAF4EE] p-6 text-center">
             <Megaphone className="mx-auto h-5 w-5 text-[#9c8c7e] mb-1.5" />
             <div className="text-xs font-medium text-[#1f1a17]">No broadcasts yet</div>
             <p className="mt-1 text-[11px] text-[#786a5e]">
@@ -153,7 +153,7 @@ export function BroadcastSidebar({
           announcements.map((a) => (
             <article
               key={a.id}
-              className="rounded-xl border border-[#EADED5] bg-white p-3.5 space-y-1.5 shadow-2xs"
+              className="rounded-xl border border-[#DDD0BE] bg-[#FAF4EE] p-3.5 space-y-1.5 shadow-xs"
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="inline-flex items-center rounded border border-[#953F4A]/25 bg-[#F0E8D4] px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wider text-[#953F4A]">

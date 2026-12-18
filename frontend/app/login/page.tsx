@@ -4,7 +4,7 @@ import { useState } from 'react';
 import Link from 'next/link';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
-import { ArrowLeft, Eye, EyeOff, Lock } from 'lucide-react';
+import { ArrowLeft, Eye, EyeOff, Lock, Mail } from 'lucide-react';
 import { useAuth } from '@/components/AuthProvider';
 
 export default function ParticipantLoginPage() {
@@ -46,9 +46,9 @@ export default function ParticipantLoginPage() {
         </Link>
 
         <div className="rounded-2xl border border-[#DED0BE] bg-white p-8 shadow-sm">
-          <div className="mb-7 flex items-center gap-3">
+          <div className="flex items-center gap-3">
             <Image
-              src="/coloured_logo.png"
+              src="/coloured_logo_whitebg.png"
               alt="SPACECON'27"
               width={140}
               height={36}
@@ -61,6 +61,17 @@ export default function ParticipantLoginPage() {
               </h1>
               <p className="text-xs text-[#6b5e54]">SPACECON&apos;27 CTF</p>
             </div>
+
+          </div>
+
+          <div className="mt-5 mb-5 flex items-start gap-2.5 rounded-xl border border-[#EADED5] bg-[#F7EBE3]/60 px-3.5 py-3 text-xs leading-relaxed text-[#5c5047]">
+            <Mail className="mt-0.5 h-4 w-4 shrink-0 text-[#953F4A]" />
+            <p>
+              Check the team leader&apos;s registered email for your team username and password.
+              <span className="block mt-1 text-[#786a5e]">
+                Didn&apos;t receive them? Please contact the organisers.
+              </span>
+            </p>
           </div>
 
           <form method="post" onSubmit={handleSubmit} className="space-y-4">
