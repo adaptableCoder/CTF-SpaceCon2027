@@ -18,11 +18,44 @@ import {
 import { getIO } from '../sockets';
 import { buildCredentialsEmail, isMailerConfigured, sendCredentialsEmail } from '../services/mailer';
 import { decryptSecret, encryptSecret } from '../utils/crypto';
-import { invalidateEventStateCache } from '../services/eventStateCache';
+import { invalidateEventStateCache, getCachedEventState } from '../services/eventStateCache';
 
 const router = Router();
 
 router.use(requireAuth, requireAdmin);
+
+const QF_PAIRINGS: Array<{ slot: number; aIdx: number; bIdx: number }> = [
+  { slot: 1, aIdx: 0, bIdx: 7 },
+  { slot: 2, aIdx: 3, bIdx: 4 },
+  { slot: 3, aIdx: 1, bIdx: 6 },
+  { slot: 4, aIdx: 2, bIdx: 5 },
+];
+
+async function seedQuarterFinalsBracket(seededIds: string[]) {
+  const created = await prisma.$transaction(async (tx) => {
+    await tx.knockoutMatch.deleteMany({});
+    const matches = [];
+    for (const p of QF_PAIRINGS) {
+      const m = await tx.knockoutMatch.create({
+        data: {
+          round: 'QF',
+          bracketSlot: p.slot,
+          teamAId: seededIds[p.aIdx],
+          teamBId: seededIds[p.bIdx],
+          teamASeed: p.aIdx + 1,
+          teamBSeed: p.bIdx + 1,
+          bestOf: 3,
+          status: 'PENDING',
+        },
+      });
+      matches.push(m);
+    }
+    return matches;
+  });
+
+  getIO()?.to('global').emit('bracket:updated', { matches: created });
+  return created;
+}
 
 function slugifyUsername(name: string): string {
   const base = name
@@ -237,38 +270,62 @@ router.patch('/teams/:teamId', async (req, res) => {
     getIO()?.to(`team:${teamId}`).emit('team:status_changed', { status: parsed.data.status });
     void broadcastLeaderboard();
 
-    // Rule 10.4: If disqualified/withdrawn during Phase 2, opponent advances automatically
+    // Rule 6.5 (before Phase 2) vs Rule 10.4 (during Phase 2)
     if (parsed.data.status === 'DISQUALIFIED' || parsed.data.status === 'WITHDRAWN') {
-      const activeMatches = await prisma.knockoutMatch.findMany({
-        where: {
-          status: { not: 'COMPLETED' },
-          OR: [{ teamAId: teamId }, { teamBId: teamId }],
-        },
-        include: {
-          games: { where: { status: { in: ['VOTING', 'PLAYING'] } } },
-        },
-      });
+      const [eventState, allMatches, totalGames] = await Promise.all([
+        getCachedEventState(),
+        prisma.knockoutMatch.findMany({
+          select: { id: true, round: true, status: true },
+        }),
+        prisma.knockoutGame.count(),
+      ]);
 
-      for (const m of activeMatches) {
-        for (const g of m.games) {
-          clearGameTimers(g.id);
+      const isPrePhase2PendingBracket =
+        eventState?.currentPhase !== 'PHASE2' &&
+        allMatches.length > 0 &&
+        totalGames === 0 &&
+        allMatches.every((m) => m.round === 'QF' && m.status === 'PENDING');
+
+      if (isPrePhase2PendingBracket) {
+        const standings = await computePhase1Leaderboard();
+        if (standings.length >= 8) {
+          await seedQuarterFinalsBracket(standings.slice(0, 8).map((s) => s.teamId));
+        } else {
+          await prisma.knockoutMatch.deleteMany({});
+          getIO()?.to('global').emit('bracket:updated', { matches: [] });
         }
-        await prisma.knockoutGame.updateMany({
-          where: { matchId: m.id, status: { in: ['VOTING', 'PLAYING'] } },
-          data: { status: 'UNSOLVED' },
+      } else {
+        const activeMatches = await prisma.knockoutMatch.findMany({
+          where: {
+            status: { not: 'COMPLETED' },
+            OR: [{ teamAId: teamId }, { teamBId: teamId }],
+          },
+          include: {
+            games: { where: { status: { in: ['VOTING', 'PLAYING'] } } },
+          },
         });
-        const opponentId = m.teamAId === teamId ? m.teamBId : m.teamAId;
-        const completed = await prisma.knockoutMatch.update({
-          where: { id: m.id },
-          data: { status: 'COMPLETED', winnerId: opponentId },
-        });
-        getIO()?.to(`match:${m.id}`).to('global').emit('match:game_ended', {
-          matchId: m.id,
-          outcome: 'DISQUALIFIED_ADVANCE',
-          winnerTeamId: opponentId,
-          match: completed,
-          serverTime: new Date().toISOString(),
-        });
+
+        for (const m of activeMatches) {
+          for (const g of m.games) {
+            clearGameTimers(g.id);
+          }
+          await prisma.knockoutGame.updateMany({
+            where: { matchId: m.id, status: { in: ['VOTING', 'PLAYING'] } },
+            data: { status: 'UNSOLVED' },
+          });
+          const opponentId = m.teamAId === teamId ? m.teamBId : m.teamAId;
+          const completed = await prisma.knockoutMatch.update({
+            where: { id: m.id },
+            data: { status: 'COMPLETED', winnerId: opponentId },
+          });
+          getIO()?.to(`match:${m.id}`).to('global').emit('match:game_ended', {
+            matchId: m.id,
+            outcome: 'DISQUALIFIED_ADVANCE',
+            winnerTeamId: opponentId,
+            match: completed,
+            serverTime: new Date().toISOString(),
+          });
+        }
       }
     }
   }
@@ -843,36 +900,7 @@ router.post('/phase2/seed', async (req, res) => {
     seededIds = standings.slice(0, 8).map((s) => s.teamId);
   }
 
-  // Standard 8-team bracket: 1v8, 4v5, 2v7, 3v6
-  const pairings: Array<{ slot: number; aIdx: number; bIdx: number }> = [
-    { slot: 1, aIdx: 0, bIdx: 7 },
-    { slot: 2, aIdx: 3, bIdx: 4 },
-    { slot: 3, aIdx: 1, bIdx: 6 },
-    { slot: 4, aIdx: 2, bIdx: 5 },
-  ];
-
-  const created = await prisma.$transaction(async (tx) => {
-    await tx.knockoutMatch.deleteMany({});
-    const matches = [];
-    for (const p of pairings) {
-      const m = await tx.knockoutMatch.create({
-        data: {
-          round: 'QF',
-          bracketSlot: p.slot,
-          teamAId: seededIds![p.aIdx],
-          teamBId: seededIds![p.bIdx],
-          teamASeed: p.aIdx + 1,
-          teamBSeed: p.bIdx + 1,
-          bestOf: 3,
-          status: 'PENDING',
-        },
-      });
-      matches.push(m);
-    }
-    return matches;
-  });
-
-  getIO()?.to('global').emit('bracket:updated', { matches: created });
+  const created = await seedQuarterFinalsBracket(seededIds);
   res.status(201).json({ matches: created });
 });
 
