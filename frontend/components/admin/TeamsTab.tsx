@@ -583,15 +583,6 @@ export function TeamsTab({ token, teams, currentPhase, runAction }: TeamsTabProp
                   Subject: <span className="font-medium text-neutral-800">{emailPreview.subject}</span>
                 </p>
               </div>
-              <span
-                className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
-                  emailPreview.configured
-                    ? 'border border-emerald-200 bg-emerald-50 text-emerald-700'
-                    : 'border border-amber-200 bg-amber-50 text-amber-800'
-                }`}
-              >
-                {emailPreview.configured ? 'SMTP Ready' : 'SMTP Not Configured'}
-              </span>
             </div>
 
             <div className="flex-1 overflow-auto bg-neutral-100 p-4">

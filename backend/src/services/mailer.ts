@@ -40,6 +40,7 @@ export function buildCredentialsEmail(params: {
   const safeUser = escapeHtml(params.username);
   const safePass = escapeHtml(params.password);
   const safeUrl = escapeHtml(loginUrl);
+  const safeLogoUrl = escapeHtml(`${env.FRONTEND_URL.replace(/\/$/, '')}/white_logo_withoutbg.png`);
 
   const html = `<!DOCTYPE html>
 <html lang="en">
@@ -52,8 +53,17 @@ export function buildCredentialsEmail(params: {
   <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:560px;margin:0 auto;background-color:#ffffff;border:1px solid #DED0BE;border-radius:14px;overflow:hidden;">
     <tr>
       <td style="background-color:#1a1715;padding:22px 28px;">
-        <div style="font-size:11px;letter-spacing:2px;text-transform:uppercase;color:#DC5849;font-weight:700;">SPACECON'27</div>
-        <div style="font-size:20px;font-weight:700;color:#F7EBE3;margin-top:4px;">Capture The Flag: Team Credentials</div>
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
+          <tr>
+            <td style="width:1%;vertical-align:middle;padding-right:16px;">
+              <img src="${safeLogoUrl}" alt="SPACECON'27" height="38" style="display:block;height:38px;width:auto;" />
+            </td>
+            <td style="vertical-align:middle;">
+              <div style="font-size:11px;letter-spacing:2px;text-transform:uppercase;color:#DC5849;font-weight:700;">SPACECON'27</div>
+              <div style="font-size:20px;font-weight:700;color:#F7EBE3;margin-top:4px;">Capture The Flag: Team Credentials</div>
+            </td>
+          </tr>
+        </table>
       </td>
     </tr>
     <tr>
