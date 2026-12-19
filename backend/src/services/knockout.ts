@@ -115,6 +115,22 @@ export async function finalizeVoteIfReady(gameId: string, forceTimeout = false):
 
   if (!problem) {
     console.error(`No available Phase 2 problem found for category: ${chosenCategory}`);
+    clearGameTimers(gameId);
+    await prisma.knockoutGame.updateMany({
+      where: { id: gameId, status: 'VOTING' },
+      data: { pausedAt: now, chosenCategory },
+    });
+    await prisma.knockoutMatch.update({
+      where: { id: game.matchId },
+      data: { status: 'PAUSED' },
+    });
+    getIO()?.to(`match:${game.matchId}`).to('global').emit('match:paused', {
+      matchId: game.matchId,
+      gameId,
+      pausedAt: now.toISOString(),
+      reason: `No available Phase 2 problem found for category: ${chosenCategory}`,
+      serverTime: now.toISOString(),
+    });
     return;
   }
 

@@ -253,6 +253,10 @@ router.patch('/teams/:teamId', async (req, res) => {
         for (const g of m.games) {
           clearGameTimers(g.id);
         }
+        await prisma.knockoutGame.updateMany({
+          where: { matchId: m.id, status: { in: ['VOTING', 'PLAYING'] } },
+          data: { status: 'UNSOLVED' },
+        });
         const opponentId = m.teamAId === teamId ? m.teamBId : m.teamAId;
         const completed = await prisma.knockoutMatch.update({
           where: { id: m.id },
@@ -814,7 +818,23 @@ router.post('/phase2/seed', async (req, res) => {
   }
 
   let seededIds = parsed.data.teamIds;
-  if (!seededIds) {
+  if (seededIds) {
+    if (new Set(seededIds).size !== 8) {
+      res.status(400).json({ error: 'teamIds must contain 8 unique team IDs' });
+      return;
+    }
+    const validCount = await prisma.team.count({
+      where: {
+        id: { in: seededIds },
+        role: 'TEAM',
+        status: 'ELIGIBLE',
+      },
+    });
+    if (validCount !== 8) {
+      res.status(400).json({ error: 'All 8 seeded teams must be eligible TEAM accounts' });
+      return;
+    }
+  } else {
     const standings = await computePhase1Leaderboard();
     if (standings.length < 8) {
       res.status(400).json({ error: `Need at least 8 active teams, found ${standings.length}` });
@@ -897,6 +917,17 @@ router.post('/phase2/advance', async (req, res) => {
 
   const nextRound = fromRound === 'QF' ? 'SF' : 'FINAL';
   const bestOf = nextRound === 'FINAL' ? 5 : 3;
+
+  const existingNext = await prisma.knockoutMatch.findMany({
+    where: { round: nextRound },
+    select: { status: true },
+  });
+  if (existingNext.some((m) => m.status !== 'PENDING')) {
+    res.status(409).json({
+      error: `Cannot overwrite ${nextRound}: matches have already started or completed`,
+    });
+    return;
+  }
 
   const created = await prisma.$transaction(async (tx) => {
     await tx.knockoutMatch.deleteMany({ where: { round: nextRound } });
@@ -1168,9 +1199,19 @@ router.post('/phase2/matches/:matchId/replay', async (req, res) => {
   }
 
   const lastGame = match.games[0];
+  if (lastGame.status === 'REPLAYED') {
+    res.status(409).json({ error: 'Last game has already been marked REPLAYED' });
+    return;
+  }
   clearGameTimers(lastGame.id);
 
   await prisma.$transaction(async (tx) => {
+    const updatedGame = await tx.knockoutGame.updateMany({
+      where: { id: lastGame.id, status: { not: 'REPLAYED' } },
+      data: { status: 'REPLAYED', winnerTeamId: null },
+    });
+    if (updatedGame.count === 0) return;
+
     if (lastGame.status === 'SOLVED' && lastGame.winnerTeamId) {
       const isTeamA = lastGame.winnerTeamId === match.teamAId;
       await tx.knockoutMatch.update({
@@ -1187,11 +1228,6 @@ router.post('/phase2/matches/:matchId/replay', async (req, res) => {
         data: { status: 'PENDING', winnerId: null },
       });
     }
-
-    await tx.knockoutGame.update({
-      where: { id: lastGame.id },
-      data: { status: 'REPLAYED', winnerTeamId: null },
-    });
   });
 
   getIO()?.to(`match:${matchId}`).to('global').emit('match:replayed', {

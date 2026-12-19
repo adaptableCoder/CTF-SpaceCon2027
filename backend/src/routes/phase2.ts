@@ -143,10 +143,22 @@ router.post('/matches/:matchId/vote', requireTeam, async (req, res) => {
     res.status(403).json({ error: 'Your team is not part of this match' });
     return;
   }
+  if (match.status !== 'IN_PROGRESS') {
+    res.status(403).json({ error: `Match is not in progress (${match.status})` });
+    return;
+  }
 
   const activeGame = match.games.find((g) => g.status === 'VOTING');
   if (!activeGame) {
     res.status(400).json({ error: 'No active category vote in this match' });
+    return;
+  }
+  if (activeGame.pausedAt) {
+    res.status(403).json({ error: 'Category vote is currently paused by organisers' });
+    return;
+  }
+  if (activeGame.voteEndsAt && new Date() > activeGame.voteEndsAt) {
+    res.status(403).json({ error: 'Category vote window has ended' });
     return;
   }
 
@@ -162,10 +174,15 @@ router.post('/matches/:matchId/vote', requireTeam, async (req, res) => {
   }
 
   const isTeamA = teamId === match.teamAId;
-  await prisma.knockoutGame.update({
-    where: { id: activeGame.id },
+  const updated = await prisma.knockoutGame.updateMany({
+    where: { id: activeGame.id, status: 'VOTING' },
     data: isTeamA ? { teamARanking: ranking } : { teamBRanking: ranking },
   });
+
+  if (updated.count === 0) {
+    res.status(409).json({ error: 'Category vote has already closed' });
+    return;
+  }
 
   getIO()?.to(`match:${matchId}`).emit('match:vote_submitted', {
     matchId,
@@ -217,6 +234,10 @@ router.post('/matches/:matchId/submit', requireTeam, submissionRateLimiter, asyn
     res.status(403).json({ error: 'Your team is not part of this match' });
     return;
   }
+  if (match.status !== 'IN_PROGRESS') {
+    res.status(403).json({ error: `Match is not in progress (${match.status})` });
+    return;
+  }
 
   const activeGame = match.games.find((g) => g.status === 'PLAYING');
   if (!activeGame || !activeGame.problem) {
@@ -240,20 +261,19 @@ router.post('/matches/:matchId/submit', requireTeam, submissionRateLimiter, asyn
     acceptedAnswers: activeGame.problem.acceptedAnswers,
   });
 
-  await prisma.submission.create({
-    data: {
-      teamId,
-      problemId: activeGame.problem.id,
-      matchId,
-      rawInput,
-      normalizedInput: evaluation.normalizedInput,
-      status: evaluation.outcome,
-      submittedAt: now,
-      ipAddress: req.ip ?? null,
-    },
-  });
-
   if (evaluation.outcome === 'INVALID_FORMAT') {
+    await prisma.submission.create({
+      data: {
+        teamId,
+        problemId: activeGame.problem.id,
+        matchId,
+        rawInput,
+        normalizedInput: evaluation.normalizedInput,
+        status: evaluation.outcome,
+        submittedAt: now,
+        ipAddress: req.ip ?? null,
+      },
+    });
     res.status(400).json({
       outcome: 'INVALID_FORMAT',
       reason: evaluation.reason,
@@ -263,6 +283,18 @@ router.post('/matches/:matchId/submit', requireTeam, submissionRateLimiter, asyn
   }
 
   if (evaluation.outcome === 'WRONG') {
+    await prisma.submission.create({
+      data: {
+        teamId,
+        problemId: activeGame.problem.id,
+        matchId,
+        rawInput,
+        normalizedInput: evaluation.normalizedInput,
+        status: evaluation.outcome,
+        submittedAt: now,
+        ipAddress: req.ip ?? null,
+      },
+    });
     res.json({
       outcome: 'WRONG',
       serverTime: now.toISOString(),
@@ -270,7 +302,8 @@ router.post('/matches/:matchId/submit', requireTeam, submissionRateLimiter, asyn
     return;
   }
 
-  // CORRECT: Atomically claim the win only if status is still PLAYING
+  const activeProblemId = activeGame.problem.id;
+  // CORRECT: Atomically claim the win and log submission in one transaction
   const claimed = await prisma.$transaction(
     async (tx) => {
       const updatedGame = await tx.knockoutGame.updateMany({
@@ -286,10 +319,24 @@ router.post('/matches/:matchId/submit', requireTeam, submissionRateLimiter, asyn
       }
 
       const isTeamA = teamId === match.teamAId;
-      await tx.knockoutMatch.update({
-        where: { id: matchId },
-        data: isTeamA ? { teamAScore: { increment: 1 } } : { teamBScore: { increment: 1 } },
-      });
+      await Promise.all([
+        tx.knockoutMatch.update({
+          where: { id: matchId },
+          data: isTeamA ? { teamAScore: { increment: 1 } } : { teamBScore: { increment: 1 } },
+        }),
+        tx.submission.create({
+          data: {
+            teamId,
+            problemId: activeProblemId,
+            matchId,
+            rawInput,
+            normalizedInput: evaluation.normalizedInput,
+            status: evaluation.outcome,
+            submittedAt: now,
+            ipAddress: req.ip ?? null,
+          },
+        }),
+      ]);
 
       return true;
     },
