@@ -83,10 +83,11 @@ async function main() {
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
       body: JSON.stringify({ teams: teamsPayload }),
     });
-    if (!importRes.ok) throw new Error(`Team import failed: ${importRes.status}`);
+    if (!importRes.ok) throw new Error(`Team import failed: ${importRes.status} ${JSON.stringify(importRes.data)}`);
     const creds = (importRes.data as { credentials: Array<{ username: string; password: string }> }).credentials;
     creds.forEach((c) => createdUsernames.push(c.username));
-    console.log(`Imported ${creds.length} smoke-test teams in ${importRes.ms}ms`);
+    const dbTeamCount = await prisma.team.count({ where: { username: { in: createdUsernames } } });
+    console.log(`Imported ${creds.length} smoke-test teams (verified in DB: ${dbTeamCount}) in ${importRes.ms}ms`);
 
     // 3. Create temporary Set + Tier A problem & start PHASE1
     const setRes = await timedFetch(`${BASE_URL}/api/admin/sets`, {

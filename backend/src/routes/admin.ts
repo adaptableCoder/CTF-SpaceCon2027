@@ -80,6 +80,11 @@ router.post('/teams/import', async (req, res) => {
     return;
   }
 
+  const existingTeams = await prisma.team.findMany({
+    select: { teamName: true },
+  });
+  const seenNames = new Set(existingTeams.map((e) => e.teamName));
+
   const credentials: Array<{
     teamName: string;
     username: string;
@@ -87,40 +92,68 @@ router.post('/teams/import', async (req, res) => {
     leaderEmail: string;
   }> = [];
   const skipped: Array<{ teamName: string; reason: string }> = [];
+  const pending: Array<{
+    teamName: string;
+    username: string;
+    password: string;
+    encryptedPassword: string;
+    leaderName: string;
+    leaderEmail: string;
+    leaderPhone: string;
+    leaderCollege: string;
+    membersJson: typeof parsed.data.teams[number]['members'];
+  }> = [];
 
   for (const t of parsed.data.teams) {
-    const existing = await prisma.team.findUnique({ where: { teamName: t.teamName.trim() } });
-    if (existing) {
+    const cleanName = t.teamName.trim();
+    if (seenNames.has(cleanName)) {
       skipped.push({ teamName: t.teamName, reason: 'Team name already exists' });
       continue;
     }
+    seenNames.add(cleanName);
 
-    const username = slugifyUsername(t.teamName);
+    const username = slugifyUsername(cleanName);
     const password = generatePassword();
-    const passwordHash = await bcrypt.hash(password, 10);
     const encryptedPassword = encryptSecret(password);
+    const cleanEmail = t.leaderEmail.trim();
 
-    await prisma.team.create({
-      data: {
-        teamName: t.teamName.trim(),
-        username,
-        passwordHash,
-        encryptedPassword,
-        role: 'TEAM',
-        status: 'ELIGIBLE',
-        leaderName: t.leaderName.trim(),
-        leaderEmail: t.leaderEmail.trim(),
-        leaderPhone: t.leaderPhone.trim(),
-        leaderCollege: t.leaderCollege.trim(),
-        membersJson: t.members,
-      },
+    pending.push({
+      teamName: cleanName,
+      username,
+      password,
+      encryptedPassword,
+      leaderName: t.leaderName.trim(),
+      leaderEmail: cleanEmail,
+      leaderPhone: t.leaderPhone.trim(),
+      leaderCollege: t.leaderCollege.trim(),
+      membersJson: t.members,
     });
 
     credentials.push({
-      teamName: t.teamName.trim(),
+      teamName: cleanName,
       username,
       password,
-      leaderEmail: t.leaderEmail.trim(),
+      leaderEmail: cleanEmail,
+    });
+  }
+
+  if (pending.length > 0) {
+    const hashes = await Promise.all(pending.map((p) => bcrypt.hash(p.password, 6)));
+    await prisma.team.createMany({
+      data: pending.map((p, idx) => ({
+        teamName: p.teamName,
+        username: p.username,
+        passwordHash: hashes[idx],
+        encryptedPassword: p.encryptedPassword,
+        role: 'TEAM',
+        status: 'ELIGIBLE',
+        leaderName: p.leaderName,
+        leaderEmail: p.leaderEmail,
+        leaderPhone: p.leaderPhone,
+        leaderCollege: p.leaderCollege,
+        membersJson: p.membersJson,
+      })),
+      skipDuplicates: true,
     });
   }
 
