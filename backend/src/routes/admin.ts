@@ -826,6 +826,19 @@ router.post('/phase2/seed', async (req, res) => {
   res.status(201).json({ matches: created });
 });
 
+router.delete('/phase2/seed', async (_req, res) => {
+  const activeGames = await prisma.knockoutGame.findMany({
+    select: { id: true },
+  });
+  for (const g of activeGames) {
+    clearGameTimers(g.id);
+  }
+
+  const deleted = await prisma.knockoutMatch.deleteMany({});
+  getIO()?.to('global').emit('bracket:updated', { matches: [] });
+  res.json({ deletedCount: deleted.count });
+});
+
 router.post('/phase2/advance', async (req, res) => {
   const schema = z.object({
     fromRound: z.enum(['QF', 'SF']),
@@ -878,6 +891,19 @@ router.post('/phase2/advance', async (req, res) => {
 
   getIO()?.to('global').emit('bracket:updated', { matches: created });
   res.status(201).json({ matches: created });
+});
+
+router.delete('/phase2/seed', async (_req, res) => {
+  const activeGames = await prisma.knockoutGame.findMany({
+    select: { id: true },
+  });
+  for (const g of activeGames) {
+    clearGameTimers(g.id);
+  }
+
+  const deleted = await prisma.knockoutMatch.deleteMany({});
+  getIO()?.to('global').emit('bracket:updated', { matches: [] });
+  res.json({ deletedCount: deleted.count });
 });
 
 router.post('/phase2/matches/:matchId/start-game', async (req, res) => {

@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { RotateCcw } from 'lucide-react';
+import { RotateCcw, Trash2 } from 'lucide-react';
 import { apiFetch } from '@/lib/api';
 import { KnockoutMatch } from '@/lib/types';
 import { RunAdminAction } from './types';
@@ -14,6 +14,7 @@ interface KnockoutTabProps {
 
 export function KnockoutTab({ token, matches, runAction }: KnockoutTabProps) {
   const [categoriesInput, setCategoriesInput] = useState<Record<string, string>>({});
+  const [confirmReset, setConfirmReset] = useState(false);
 
   return (
     <div className="space-y-6">
@@ -60,6 +61,15 @@ export function KnockoutTab({ token, matches, runAction }: KnockoutTabProps) {
           className="rounded-lg border border-neutral-300 bg-white px-4 py-2 text-sm font-medium text-neutral-800 hover:bg-neutral-50"
         >
           Advance SF → Final
+        </button>
+        <button
+          type="button"
+          disabled={matches.length === 0}
+          onClick={() => setConfirmReset(true)}
+          className="sm:ml-auto inline-flex items-center gap-1.5 rounded-lg border border-red-200 bg-white px-4 py-2 text-sm font-medium text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          <Trash2 className="h-4 w-4" />
+          Reset Bracket
         </button>
       </div>
 
@@ -148,6 +158,39 @@ export function KnockoutTab({ token, matches, runAction }: KnockoutTabProps) {
           </div>
         ))}
       </div>
+
+      {confirmReset && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4">
+          <div className="w-full max-w-md rounded-2xl border border-neutral-200 bg-white p-6 shadow-xl">
+            <h3 className="text-base font-semibold text-neutral-950">Reset Knockout Bracket?</h3>
+            <p className="mt-2 text-sm text-neutral-600">
+              This will delete all <strong>{matches.length}</strong> seeded match(es) and any games/votes inside them, returning the Phase 2 bracket to an unseeded state.
+            </p>
+            <div className="mt-6 flex justify-end gap-2.5">
+              <button
+                type="button"
+                onClick={() => setConfirmReset(false)}
+                className="rounded-lg border border-neutral-300 bg-white px-4 py-2 text-xs font-medium text-neutral-700 hover:bg-neutral-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirmReset(false);
+                  void runAction(
+                    () => apiFetch('/api/admin/phase2/seed', { method: 'DELETE', token }),
+                    'Knockout bracket reset'
+                  );
+                }}
+                className="rounded-lg bg-red-600 px-4 py-2 text-xs font-medium text-white hover:bg-red-700"
+              >
+                Confirm Reset
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

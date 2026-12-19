@@ -15,7 +15,19 @@ interface EventTabProps {
 
 export function EventTab({ token, eventState, runAction }: EventTabProps) {
   const [extendMinutes, setExtendMinutes] = useState(10);
-  const isPhase1Active = eventState?.currentPhase === 'PHASE1';
+  const [pendingPhase, setPendingPhase] = useState<EventPhase | null>(null);
+  const currentPhase = eventState?.currentPhase ?? 'LOBBY';
+  const isPhase1Active = currentPhase === 'PHASE1';
+
+  function getPhaseConfirmDescription(target: EventPhase): string {
+    if (isPhase1Active && target !== 'PHASE1') {
+      return `Switching from PHASE1 to ${target} will immediately end Phase 1 submissions, clear the Phase 1 timer, and unlock the Phase 1 Standings in the Admin Panel.`;
+    }
+    if (target === 'PHASE1') {
+      return 'Switching to PHASE1 will reveal all Phase 1 problem sets to participants and start a fresh 2-hour countdown timer.';
+    }
+    return `This will immediately switch all connected participants from ${currentPhase} to ${target}.`;
+  }
 
   return (
     <div className="max-w-2xl space-y-6">
@@ -29,29 +41,24 @@ export function EventTab({ token, eventState, runAction }: EventTabProps) {
         </div>
 
         <div className="flex flex-wrap gap-2">
-          {(['LOBBY', 'PHASE1', 'BREAK', 'PHASE2', 'FINISHED'] as EventPhase[]).map((ph) => (
-            <button
-              key={ph}
-              onClick={() =>
-                void runAction(
-                  () =>
-                    apiFetch('/api/admin/event', {
-                      method: 'PATCH',
-                      token,
-                      body: JSON.stringify({ currentPhase: ph }),
-                    }),
-                  `Phase switched to ${ph}`
-                )
-              }
-              className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
-                eventState?.currentPhase === ph
-                  ? 'bg-neutral-950 text-white'
-                  : 'border border-neutral-200 bg-white text-neutral-700 hover:bg-neutral-100'
-              }`}
-            >
-              {ph}
-            </button>
-          ))}
+          {(['LOBBY', 'PHASE1', 'BREAK', 'PHASE2', 'FINISHED'] as EventPhase[]).map((ph) => {
+            const isCurrent = currentPhase === ph;
+            return (
+              <button
+                key={ph}
+                type="button"
+                disabled={isCurrent}
+                onClick={() => setPendingPhase(ph)}
+                className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+                  isCurrent
+                    ? 'bg-neutral-950 text-white cursor-default'
+                    : 'border border-neutral-200 bg-white text-neutral-700 hover:bg-neutral-100'
+                }`}
+              >
+                {ph}
+              </button>
+            );
+          })}
         </div>
       </div>
 
@@ -143,6 +150,51 @@ export function EventTab({ token, eventState, runAction }: EventTabProps) {
           </div>
         </div>
       </div>
+
+      {pendingPhase && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4">
+          <div className="w-full max-w-md rounded-2xl border border-neutral-200 bg-white p-6 shadow-xl">
+            <h3 className="text-base font-semibold text-neutral-950">
+              Switch Phase to <span className="font-mono">{pendingPhase}</span>?
+            </h3>
+            <p className="mt-2 text-sm text-neutral-600 leading-relaxed">
+              {getPhaseConfirmDescription(pendingPhase)}
+            </p>
+            <div className="mt-6 flex justify-end gap-2.5">
+              <button
+                type="button"
+                onClick={() => setPendingPhase(null)}
+                className="rounded-lg border border-neutral-300 bg-white px-4 py-2 text-xs font-medium text-neutral-700 hover:bg-neutral-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const target = pendingPhase;
+                  setPendingPhase(null);
+                  void runAction(
+                    () =>
+                      apiFetch('/api/admin/event', {
+                        method: 'PATCH',
+                        token,
+                        body: JSON.stringify({ currentPhase: target }),
+                      }),
+                    `Phase switched to ${target}`
+                  );
+                }}
+                className={`rounded-lg px-4 py-2 text-xs font-medium text-white ${
+                  isPhase1Active && pendingPhase !== 'PHASE1'
+                    ? 'bg-red-600 hover:bg-red-700'
+                    : 'bg-neutral-950 hover:bg-neutral-800'
+                }`}
+              >
+                Confirm Switch
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

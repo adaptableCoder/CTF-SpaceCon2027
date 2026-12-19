@@ -589,6 +589,7 @@ export function TeamsTab({ token, teams, currentPhase, runAction }: TeamsTabProp
               <iframe
                 title="Email Preview"
                 srcDoc={emailPreview.html}
+                sandbox="allow-popups allow-popups-to-escape-sandbox"
                 className="h-[460px] w-full rounded-lg border border-neutral-200 bg-white"
               />
             </div>

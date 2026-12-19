@@ -87,7 +87,7 @@ export function buildCredentialsEmail(params: {
         </table>
 
         <div style="margin-bottom:22px;">
-          <a href="${safeUrl}" style="display:inline-block;background-color:#953F4A;color:#F7EBE3;text-decoration:none;font-size:14px;font-weight:600;padding:11px 22px;border-radius:8px;">
+          <a href="${safeUrl}" target="_blank" rel="noopener noreferrer" style="display:inline-block;background-color:#953F4A;color:#F7EBE3;text-decoration:none;font-size:14px;font-weight:600;padding:11px 22px;border-radius:8px;">
             Open Team Login
           </a>
         </div>
