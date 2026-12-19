@@ -3,13 +3,14 @@
 import { useState } from 'react';
 import { Pencil, Plus, RefreshCw, Trash2, X } from 'lucide-react';
 import { apiFetch } from '@/lib/api';
-import { AnswerType, KnockoutRound } from '@/lib/types';
+import { AnswerType, EventPhase, KnockoutRound } from '@/lib/types';
 import { AdminProblem, AdminSet, RunAdminAction } from './types';
 
 interface ProblemsTabProps {
   token: string;
   sets: AdminSet[];
   phase2Problems: AdminProblem[];
+  currentPhase: EventPhase;
   runAction: RunAdminAction;
 }
 
@@ -27,8 +28,9 @@ function defaultWeightFor(setNumber: number, tier: 'A' | 'B' | 'C'): number {
   return DEFAULT_WEIGHTS[tier][idx] ?? 10;
 }
 
-export function ProblemsTab({ token, sets, phase2Problems, runAction }: ProblemsTabProps) {
+export function ProblemsTab({ token, sets, phase2Problems, currentPhase, runAction }: ProblemsTabProps) {
   const [subTab, setSubTab] = useState<'PHASE1' | 'PHASE2'>('PHASE1');
+  const canDelete = currentPhase === 'LOBBY';
 
   // Set Modal (Create or Edit)
   const [setModal, setSetModal] = useState<{
@@ -330,6 +332,8 @@ export function ProblemsTab({ token, sets, phase2Problems, runAction }: Problems
                       </button>
                       <button
                         type="button"
+                        disabled={!canDelete}
+                        title={canDelete ? 'Delete set' : 'Locked after event starts; use Void instead'}
                         onClick={() =>
                           setDeleteTarget({
                             kind: 'set',
@@ -337,7 +341,7 @@ export function ProblemsTab({ token, sets, phase2Problems, runAction }: Problems
                             label: `Set ${s.setNumber}: ${s.topic}`,
                           })
                         }
-                        className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-white px-2.5 py-1 text-xs font-medium text-red-700 hover:bg-red-50"
+                        className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-white px-2.5 py-1 text-xs font-medium text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-40"
                       >
                         <Trash2 className="h-3 w-3" /> Delete
                       </button>
@@ -432,6 +436,8 @@ export function ProblemsTab({ token, sets, phase2Problems, runAction }: Problems
                             </button>
                             <button
                               type="button"
+                              disabled={!canDelete}
+                              title={canDelete ? 'Delete problem' : 'Locked after event starts; use Void instead'}
                               onClick={() =>
                                 setDeleteTarget({
                                   kind: 'problem',
@@ -439,7 +445,7 @@ export function ProblemsTab({ token, sets, phase2Problems, runAction }: Problems
                                   label: `Tier ${p.tier}: ${p.title}`,
                                 })
                               }
-                              className="inline-flex items-center gap-1 rounded border border-red-200 bg-white px-2 py-1 text-[11px] text-red-700 hover:bg-red-50 ml-auto"
+                              className="inline-flex items-center gap-1 rounded border border-red-200 bg-white px-2 py-1 text-[11px] text-red-700 hover:bg-red-50 ml-auto disabled:cursor-not-allowed disabled:opacity-40"
                             >
                               <Trash2 className="h-3 w-3" />
                             </button>
@@ -507,6 +513,8 @@ export function ProblemsTab({ token, sets, phase2Problems, runAction }: Problems
                           </button>
                           <button
                             type="button"
+                            disabled={!canDelete}
+                            title={canDelete ? 'Delete problem' : 'Locked after event starts; use Void instead'}
                             onClick={() =>
                               setDeleteTarget({
                                 kind: 'problem',
@@ -514,7 +522,7 @@ export function ProblemsTab({ token, sets, phase2Problems, runAction }: Problems
                                 label: p.title,
                               })
                             }
-                            className="inline-flex items-center gap-1 rounded border border-red-200 bg-white px-2 py-1 text-[11px] text-red-700 hover:bg-red-50 ml-auto"
+                            className="inline-flex items-center gap-1 rounded border border-red-200 bg-white px-2 py-1 text-[11px] text-red-700 hover:bg-red-50 ml-auto disabled:cursor-not-allowed disabled:opacity-40"
                           >
                             <Trash2 className="h-3 w-3" /> Delete
                           </button>

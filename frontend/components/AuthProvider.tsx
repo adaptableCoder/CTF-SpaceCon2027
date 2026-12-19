@@ -133,6 +133,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       auth: { token },
       transports: ['websocket', 'polling'],
     });
+    s.on('team:status_changed', (payload: { status?: string }) => {
+      if (payload.status && payload.status !== 'ELIGIBLE') {
+        logout();
+      }
+    });
     socketRef.current = s;
     setSocket(s);
 
@@ -141,7 +146,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       socketRef.current = null;
       setSocket(null);
     };
-  }, [token]);
+  }, [token, logout]);
 
   const login = useCallback(
     async (username: string, password: string) => {

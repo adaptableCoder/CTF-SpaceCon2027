@@ -108,6 +108,26 @@ export function buildCredentialsEmail(params: {
   return { subject, text, html };
 }
 
+let pooledTransporter: ReturnType<typeof nodemailer.createTransport> | null = null;
+
+function getTransporter() {
+  if (!pooledTransporter) {
+    pooledTransporter = nodemailer.createTransport({
+      host: env.SMTP_HOST,
+      port: env.SMTP_PORT,
+      secure: env.SMTP_PORT === 465,
+      pool: true,
+      maxConnections: 3,
+      maxMessages: 100,
+      auth: {
+        user: env.SMTP_USER,
+        pass: env.SMTP_PASS,
+      },
+    });
+  }
+  return pooledTransporter;
+}
+
 export async function sendCredentialsEmail(params: {
   to: string;
   teamName: string;
@@ -120,16 +140,7 @@ export async function sendCredentialsEmail(params: {
     );
   }
 
-  const transporter = nodemailer.createTransport({
-    host: env.SMTP_HOST,
-    port: env.SMTP_PORT,
-    secure: env.SMTP_PORT === 465,
-    auth: {
-      user: env.SMTP_USER,
-      pass: env.SMTP_PASS,
-    },
-  });
-
+  const transporter = getTransporter();
   const { subject, text, html } = buildCredentialsEmail(params);
 
   await transporter.sendMail({

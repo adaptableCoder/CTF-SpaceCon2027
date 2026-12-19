@@ -58,6 +58,14 @@ export default function DashboardPage() {
   }, [loading, token, router, loadSets]);
 
   useEffect(() => {
+    if (!team?.id || !selectedSetId) return;
+    const saved = localStorage.getItem(`spacecon_ctf_draft_${team.id}_${selectedSetId}`);
+    if (saved !== null) {
+      setAnswerInput(saved);
+    }
+  }, [team?.id, selectedSetId]);
+
+  useEffect(() => {
     if (!socket) return;
 
     const onEventUpdated = (payload: { eventState: EventState; serverTime: string }) => {
@@ -120,6 +128,9 @@ export default function DashboardPage() {
       if (res.outcome === 'CORRECT') {
         setFeedback({ type: 'success', text: `Correct! Earned ${res.finalFlags} flags for this set.` });
         setAnswerInput('');
+        if (team?.id) {
+          localStorage.removeItem(`spacecon_ctf_draft_${team.id}_${selectedSet.id}`);
+        }
       } else {
         setFeedback({
           type: 'error',
@@ -216,7 +227,10 @@ export default function DashboardPage() {
                     onClick={() => {
                       setSelectedSetId(set.id);
                       setFeedback(null);
-                      setAnswerInput('');
+                      const saved = team?.id
+                        ? localStorage.getItem(`spacecon_ctf_draft_${team.id}_${set.id}`)
+                        : null;
+                      setAnswerInput(saved ?? '');
                     }}
                     className={`w-full rounded-xl border p-3.5 text-left transition ${
                       isSelected
@@ -350,7 +364,17 @@ export default function DashboardPage() {
                           type="text"
                           required
                           value={answerInput}
-                          onChange={(e) => setAnswerInput(e.target.value)}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setAnswerInput(val);
+                            if (team?.id && selectedSet) {
+                              if (val) {
+                                localStorage.setItem(`spacecon_ctf_draft_${team.id}_${selectedSet.id}`, val);
+                              } else {
+                                localStorage.removeItem(`spacecon_ctf_draft_${team.id}_${selectedSet.id}`);
+                              }
+                            }
+                          }}
                           placeholder="Enter your answer..."
                           className="flex-1 rounded-lg border border-[#E8DFCF] bg-[#F7EBE1]/50 px-4 py-2.5 font-mono text-sm text-[#1f1a17] placeholder-[#9c8c7e] focus:border-[#1f1a17] focus:bg-white focus:outline-none"
                         />

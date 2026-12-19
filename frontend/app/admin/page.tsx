@@ -77,12 +77,18 @@ export default function AdminPage() {
           setEventState(evRes.eventState);
           syncServerTime(evRes.serverTime);
         } else if (targetTab === 'problems') {
-          const sRes = await apiFetch<{ sets: AdminSet[]; phase2Problems: AdminProblem[] }>(
-            '/api/admin/sets',
-            { token: adminToken }
-          );
+          const [sRes, evRes] = await Promise.all([
+            apiFetch<{ sets: AdminSet[]; phase2Problems: AdminProblem[] }>('/api/admin/sets', {
+              token: adminToken,
+            }),
+            apiFetch<{ eventState: EventState; serverTime: string }>('/api/admin/event', {
+              token: adminToken,
+            }),
+          ]);
           setSets(sRes.sets);
           setPhase2Problems(sRes.phase2Problems);
+          setEventState(evRes.eventState);
+          syncServerTime(evRes.serverTime);
         } else if (targetTab === 'knockout') {
           const bRes = await apiFetch<{ matches: KnockoutMatch[] }>('/api/phase2/bracket', {
             token: adminToken,
@@ -229,6 +235,7 @@ export default function AdminPage() {
             token={adminToken}
             sets={sets}
             phase2Problems={phase2Problems}
+            currentPhase={eventState?.currentPhase ?? 'LOBBY'}
             runAction={runAction}
           />
         )}

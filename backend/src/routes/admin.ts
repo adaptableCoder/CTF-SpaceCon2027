@@ -49,28 +49,26 @@ function generatePassword(): string {
 // 1. TEAMS & UNSTOP IMPORT
 // ==========================================
 
-const importTeamsSchema = z.object({
-  teams: z
+const importTeamRowSchema = z.object({
+  teamName: z.string().min(1, 'Missing team name'),
+  leaderName: z.string().min(1, 'Missing leader name'),
+  leaderEmail: z.string().email('Invalid leader email'),
+  leaderPhone: z.string().min(1, 'Missing leader phone'),
+  leaderCollege: z.string().default(''),
+  members: z
     .array(
       z.object({
-        teamName: z.string().min(1),
-        leaderName: z.string().min(1),
-        leaderEmail: z.string().email(),
-        leaderPhone: z.string().min(1),
-        leaderCollege: z.string().default(''),
-        members: z
-          .array(
-            z.object({
-              name: z.string().min(1),
-              college: z.string().default(''),
-              email: z.string().default(''),
-              phone: z.string().default(''),
-            })
-          )
-          .default([]),
+        name: z.string().min(1),
+        college: z.string().default(''),
+        email: z.string().default(''),
+        phone: z.string().default(''),
       })
     )
-    .min(1),
+    .default([]),
+});
+
+const importTeamsSchema = z.object({
+  teams: z.array(z.unknown()).min(1),
 });
 
 router.post('/teams/import', async (req, res) => {
@@ -101,10 +99,23 @@ router.post('/teams/import', async (req, res) => {
     leaderEmail: string;
     leaderPhone: string;
     leaderCollege: string;
-    membersJson: typeof parsed.data.teams[number]['members'];
+    membersJson: z.infer<typeof importTeamRowSchema>['members'];
   }> = [];
 
-  for (const t of parsed.data.teams) {
+  for (let i = 0; i < parsed.data.teams.length; i += 1) {
+    const rawRow = parsed.data.teams[i];
+    const rowParsed = importTeamRowSchema.safeParse(rawRow);
+    if (!rowParsed.success) {
+      const rawName =
+        typeof rawRow === 'object' && rawRow !== null && 'teamName' in rawRow
+          ? String((rawRow as { teamName?: unknown }).teamName || `Row ${i + 1}`)
+          : `Row ${i + 1}`;
+      const firstIssue = rowParsed.error.issues[0]?.message || 'Invalid row data';
+      skipped.push({ teamName: rawName, reason: firstIssue });
+      continue;
+    }
+
+    const t = rowParsed.data;
     const cleanName = t.teamName.trim();
     if (seenNames.has(cleanName)) {
       skipped.push({ teamName: t.teamName, reason: 'Team name already exists' });
@@ -223,6 +234,7 @@ router.patch('/teams/:teamId', async (req, res) => {
 
   if (parsed.data.status) {
     invalidateTeamStatusCache(teamId);
+    getIO()?.to(`team:${teamId}`).emit('team:status_changed', { status: parsed.data.status });
     void broadcastLeaderboard();
 
     // Rule 10.4: If disqualified/withdrawn during Phase 2, opponent advances automatically
@@ -601,6 +613,15 @@ router.patch('/sets/:setId', async (req, res) => {
 });
 
 router.delete('/sets/:setId', async (req, res) => {
+  const state = await prisma.eventState.findUnique({ where: { id: 'singleton' } });
+  const phase = state?.currentPhase ?? 'LOBBY';
+  if (phase !== 'LOBBY') {
+    res.status(403).json({
+      error: `Cannot delete sets while event is in ${phase}. Use Void instead.`,
+    });
+    return;
+  }
+
   const setId = String(req.params.setId);
   await prisma.problemSet.delete({
     where: { id: setId },
@@ -667,6 +688,15 @@ router.patch('/problems/:problemId', async (req, res) => {
 });
 
 router.delete('/problems/:problemId', async (req, res) => {
+  const state = await prisma.eventState.findUnique({ where: { id: 'singleton' } });
+  const phase = state?.currentPhase ?? 'LOBBY';
+  if (phase !== 'LOBBY') {
+    res.status(403).json({
+      error: `Cannot delete problems while event is in ${phase}. Use Void instead.`,
+    });
+    return;
+  }
+
   const problemId = String(req.params.problemId);
   const existing = await prisma.problem.findUnique({
     where: { id: problemId },
@@ -855,6 +885,11 @@ router.post('/phase2/advance', async (req, res) => {
     orderBy: { bracketSlot: 'asc' },
   });
 
+  if (sourceMatches.length === 0) {
+    res.status(400).json({ error: `No ${fromRound} matches found. Seed the bracket first.` });
+    return;
+  }
+
   if (sourceMatches.some((m) => m.status !== 'COMPLETED' || !m.winnerId)) {
     res.status(400).json({ error: `All ${fromRound} matches must be completed before advancing` });
     return;
@@ -891,19 +926,6 @@ router.post('/phase2/advance', async (req, res) => {
 
   getIO()?.to('global').emit('bracket:updated', { matches: created });
   res.status(201).json({ matches: created });
-});
-
-router.delete('/phase2/seed', async (_req, res) => {
-  const activeGames = await prisma.knockoutGame.findMany({
-    select: { id: true },
-  });
-  for (const g of activeGames) {
-    clearGameTimers(g.id);
-  }
-
-  const deleted = await prisma.knockoutMatch.deleteMany({});
-  getIO()?.to('global').emit('bracket:updated', { matches: [] });
-  res.json({ deletedCount: deleted.count });
 });
 
 router.post('/phase2/matches/:matchId/start-game', async (req, res) => {

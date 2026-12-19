@@ -186,15 +186,29 @@ export function TeamsTab({ token, teams, currentPhase, runAction }: TeamsTabProp
           return;
         }
 
-        await runAction(
-          () =>
-            apiFetch('/api/admin/teams/import', {
-              method: 'POST',
-              token,
-              body: JSON.stringify({ teams: mapped }),
-            }),
-          `Imported ${mapped.length} team(s)`
-        );
+        let importSummary = `Imported ${mapped.length} team(s)`;
+        await runAction(async () => {
+          const res = await apiFetch<{
+            importedCount: number;
+            skippedCount: number;
+            skipped: Array<{ teamName: string; reason: string }>;
+          }>('/api/admin/teams/import', {
+            method: 'POST',
+            token,
+            body: JSON.stringify({ teams: mapped }),
+          });
+          importSummary = `Imported ${res.importedCount} team(s)${
+            res.skippedCount > 0 ? ` (${res.skippedCount} skipped)` : ''
+          }`;
+          if (res.skippedCount > 0) {
+            toast.warning(
+              `${res.skippedCount} row(s) skipped: ${res.skipped
+                .slice(0, 3)
+                .map((s) => `${s.teamName} (${s.reason})`)
+                .join(', ')}${res.skippedCount > 3 ? '...' : ''}`
+            );
+          }
+        }, importSummary);
       },
     });
     e.target.value = '';
@@ -250,9 +264,34 @@ export function TeamsTab({ token, teams, currentPhase, runAction }: TeamsTabProp
     URL.revokeObjectURL(url);
   }
 
-  const pendingEmailCount = teams.filter(
+  const pendingTeams = teams.filter(
     (t) => t.status === 'ELIGIBLE' && !t.credentialsSentAt && t.password
-  ).length;
+  );
+  const pendingEmailCount = pendingTeams.length;
+
+  async function sendPendingEmailsBatched() {
+    const batchSize = 10;
+    let totalSent = 0;
+    let totalFailed = 0;
+
+    for (let i = 0; i < pendingTeams.length; i += batchSize) {
+      const chunkIds = pendingTeams.slice(i, i + batchSize).map((t) => t.id);
+      const res = await apiFetch<{
+        sentCount: number;
+        failedCount: number;
+      }>('/api/admin/teams/send-credentials', {
+        method: 'POST',
+        token,
+        body: JSON.stringify({ teamIds: chunkIds }),
+      });
+      totalSent += res.sentCount;
+      totalFailed += res.failedCount;
+    }
+
+    if (totalFailed > 0) {
+      toast.warning(`Emailed ${totalSent} team(s), ${totalFailed} failed`);
+    }
+  }
 
   return (
     <div className="space-y-6">
@@ -300,13 +339,8 @@ export function TeamsTab({ token, teams, currentPhase, runAction }: TeamsTabProp
                 type="button"
                 onClick={() =>
                   void runAction(
-                    () =>
-                      apiFetch('/api/admin/teams/send-credentials', {
-                        method: 'POST',
-                        token,
-                        body: JSON.stringify({}),
-                      }),
-                    `Emailed credentials to ${pendingEmailCount} pending team(s)`
+                    sendPendingEmailsBatched,
+                    `Processed credential emails for ${pendingEmailCount} team(s)`
                   )
                 }
                 className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800 hover:bg-emerald-100"
