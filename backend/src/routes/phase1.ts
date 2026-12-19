@@ -6,6 +6,7 @@ import { submissionRateLimiter } from '../middleware/rateLimit';
 import { evaluateAnswer } from '../engine/validation';
 import { calculateSetFlags } from '../engine/scoring';
 import { broadcastLeaderboard, computePhase1Leaderboard } from '../services/leaderboard';
+import { getCachedEventState } from '../services/eventStateCache';
 import { getIO } from '../sockets';
 
 const router = Router();
@@ -136,7 +137,7 @@ router.post('/sets/:setId/open', requireTeam, async (req, res) => {
   const setId = String(req.params.setId);
   const { problemId } = parsed.data;
 
-  const eventState = await prisma.eventState.findUnique({ where: { id: 'singleton' } });
+  const eventState = await getCachedEventState();
   if (!eventState || eventState.currentPhase !== 'PHASE1') {
     res.status(403).json({ error: 'Phase 1 is not currently active' });
     return;
@@ -239,7 +240,7 @@ router.post('/sets/:setId/submit', requireTeam, submissionRateLimiter, async (re
   const rawInput = parsed.data.answer;
   const now = new Date();
 
-  const eventState = await prisma.eventState.findUnique({ where: { id: 'singleton' } });
+  const eventState = await getCachedEventState();
   if (!eventState || eventState.currentPhase !== 'PHASE1') {
     res.status(403).json({ error: 'Phase 1 is not currently active' });
     return;
@@ -256,39 +257,44 @@ router.post('/sets/:setId/submit', requireTeam, submissionRateLimiter, async (re
     return;
   }
 
-  const result = await prisma.$transaction(async (tx) => {
-    const lock = await tx.teamSetLock.findUnique({
-      where: { teamId_setId: { teamId, setId } },
-      include: { problem: true, set: true },
-    });
+  const lock = await prisma.teamSetLock.findUnique({
+    where: { teamId_setId: { teamId, setId } },
+    include: { problem: true, set: true },
+  });
 
-    if (!lock) {
-      return { status: 400 as const, body: { error: 'You must open a problem in this set first' } };
-    }
-    if (lock.set.isVoided || lock.problem.isVoided) {
-      return { status: 400 as const, body: { error: 'This problem or set has been voided' } };
-    }
-    if (lock.set.opensAt && now < lock.set.opensAt) {
-      return { status: 403 as const, body: { error: 'This set has not opened yet' } };
-    }
-    if (
-      lock.set.closesAt &&
-      now.getTime() > lock.set.closesAt.getTime() + SUBMISSION_GRACE_MS
-    ) {
-      return { status: 403 as const, body: { error: 'This set has closed' } };
-    }
-    if (lock.solvedAt) {
-      return { status: 409 as const, body: { error: 'Already solved; no further submissions accepted' } };
-    }
+  if (!lock) {
+    res.status(400).json({ error: 'You must open a problem in this set first' });
+    return;
+  }
+  if (lock.set.isVoided || lock.problem.isVoided) {
+    res.status(400).json({ error: 'This problem or set has been voided' });
+    return;
+  }
+  if (lock.set.opensAt && now < lock.set.opensAt) {
+    res.status(403).json({ error: 'This set has not opened yet' });
+    return;
+  }
+  if (
+    lock.set.closesAt &&
+    now.getTime() > lock.set.closesAt.getTime() + SUBMISSION_GRACE_MS
+  ) {
+    res.status(403).json({ error: 'This set has closed' });
+    return;
+  }
+  if (lock.solvedAt) {
+    res.status(409).json({ error: 'Already solved; no further submissions accepted' });
+    return;
+  }
 
-    const evaluation = evaluateAnswer(rawInput, {
-      answerType: lock.problem.answerType,
-      decimalPrecision: lock.problem.decimalPrecision,
-      caseSensitive: lock.problem.caseSensitive,
-      acceptedAnswers: lock.problem.acceptedAnswers,
-    });
+  const evaluation = evaluateAnswer(rawInput, {
+    answerType: lock.problem.answerType,
+    decimalPrecision: lock.problem.decimalPrecision,
+    caseSensitive: lock.problem.caseSensitive,
+    acceptedAnswers: lock.problem.acceptedAnswers,
+  });
 
-    await tx.submission.create({
+  if (evaluation.outcome === 'INVALID_FORMAT') {
+    await prisma.submission.create({
       data: {
         teamId,
         problemId: lock.problemId,
@@ -299,77 +305,99 @@ router.post('/sets/:setId/submit', requireTeam, submissionRateLimiter, async (re
         ipAddress: req.ip ?? null,
       },
     });
-
-    if (evaluation.outcome === 'INVALID_FORMAT') {
-      return {
-        status: 400 as const,
-        body: {
-          outcome: 'INVALID_FORMAT',
-          reason: evaluation.reason,
-          wrongCount: lock.wrongCount,
-          finalFlags: lock.finalFlags,
-          serverTime: now.toISOString(),
-        },
-      };
-    }
-
-    if (evaluation.outcome === 'WRONG') {
-      const updatedWrong = lock.wrongCount + 1;
-      const updatedFlags = calculateSetFlags(lock.problem.weight, false, updatedWrong);
-      await tx.teamSetLock.update({
-        where: { id: lock.id },
-        data: {
-          wrongCount: updatedWrong,
-          finalFlags: updatedFlags,
-        },
-      });
-
-      return {
-        status: 200 as const,
-        body: {
-          outcome: 'WRONG',
-          wrongCount: updatedWrong,
-          finalFlags: updatedFlags,
-          serverTime: now.toISOString(),
-        },
-      };
-    }
-
-    // CORRECT
-    const finalFlags = calculateSetFlags(lock.problem.weight, true, lock.wrongCount);
-    await tx.teamSetLock.update({
-      where: { id: lock.id },
-      data: {
-        solvedAt: now,
-        finalFlags,
-      },
+    res.status(400).json({
+      outcome: 'INVALID_FORMAT',
+      reason: evaluation.reason,
+      wrongCount: lock.wrongCount,
+      finalFlags: lock.finalFlags,
+      serverTime: now.toISOString(),
     });
-
-    return {
-      status: 200 as const,
-      body: {
-        outcome: 'CORRECT',
-        solvedAt: now.toISOString(),
-        wrongCount: lock.wrongCount,
-        finalFlags,
-        serverTime: now.toISOString(),
-      },
-    };
-  });
-
-  if (result.status === 200) {
-    getIO()?.to(`team:${teamId}`).emit('team:submission_result', {
-      setId,
-      ...result.body,
-    });
-    void broadcastLeaderboard();
+    return;
   }
 
-  res.status(result.status).json(result.body);
+  if (evaluation.outcome === 'WRONG') {
+    const updatedWrong = lock.wrongCount + 1;
+    const updatedFlags = calculateSetFlags(lock.problem.weight, false, updatedWrong);
+    await Promise.all([
+      prisma.submission.create({
+        data: {
+          teamId,
+          problemId: lock.problemId,
+          rawInput,
+          normalizedInput: evaluation.normalizedInput,
+          status: evaluation.outcome,
+          submittedAt: now,
+          ipAddress: req.ip ?? null,
+        },
+      }),
+      prisma.teamSetLock.update({
+        where: { id: lock.id },
+        data: {
+          wrongCount: { increment: 1 },
+          finalFlags: updatedFlags,
+        },
+      }),
+    ]);
+
+    const body = {
+      outcome: 'WRONG' as const,
+      wrongCount: updatedWrong,
+      finalFlags: updatedFlags,
+      serverTime: now.toISOString(),
+    };
+    getIO()?.to(`team:${teamId}`).emit('team:submission_result', {
+      setId,
+      ...body,
+    });
+    void broadcastLeaderboard();
+    res.status(200).json(body);
+    return;
+  }
+
+  // CORRECT: atomically claim solve only if solvedAt is still null
+  const finalFlags = calculateSetFlags(lock.problem.weight, true, lock.wrongCount);
+  const claimed = await prisma.teamSetLock.updateMany({
+    where: { id: lock.id, solvedAt: null },
+    data: {
+      solvedAt: now,
+      finalFlags,
+    },
+  });
+
+  if (claimed.count === 0) {
+    res.status(409).json({ error: 'Already solved; no further submissions accepted' });
+    return;
+  }
+
+  await prisma.submission.create({
+    data: {
+      teamId,
+      problemId: lock.problemId,
+      rawInput,
+      normalizedInput: evaluation.normalizedInput,
+      status: evaluation.outcome,
+      submittedAt: now,
+      ipAddress: req.ip ?? null,
+    },
+  });
+
+  const body = {
+    outcome: 'CORRECT' as const,
+    solvedAt: now.toISOString(),
+    wrongCount: lock.wrongCount,
+    finalFlags,
+    serverTime: now.toISOString(),
+  };
+  getIO()?.to(`team:${teamId}`).emit('team:submission_result', {
+    setId,
+    ...body,
+  });
+  void broadcastLeaderboard();
+  res.status(200).json(body);
 });
 
 router.get('/leaderboard', async (_req, res) => {
-  const eventState = await prisma.eventState.findUnique({ where: { id: 'singleton' } });
+  const eventState = await getCachedEventState();
   const published = Boolean(eventState?.leaderboardPublished);
   const leaderboard = published ? await computePhase1Leaderboard() : [];
 

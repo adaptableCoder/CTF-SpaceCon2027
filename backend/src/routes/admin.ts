@@ -18,6 +18,7 @@ import {
 import { getIO } from '../sockets';
 import { buildCredentialsEmail, isMailerConfigured, sendCredentialsEmail } from '../services/mailer';
 import { decryptSecret, encryptSecret } from '../utils/crypto';
+import { invalidateEventStateCache } from '../services/eventStateCache';
 
 const router = Router();
 
@@ -386,6 +387,7 @@ router.patch('/event', async (req, res) => {
     update: data,
     create: { id: 'singleton', ...data },
   });
+  invalidateEventStateCache();
 
   getIO()?.to('global').emit('event:updated', {
     eventState,
@@ -431,6 +433,7 @@ router.post('/phase1/pause', async (_req, res) => {
     where: { id: 'singleton' },
     data: { phase1PausedAt: now },
   });
+  invalidateEventStateCache();
 
   getIO()?.to('global').emit('event:updated', {
     eventState,
@@ -459,6 +462,7 @@ router.post('/phase1/resume', async (_req, res) => {
       phase1TotalPausedMs: state.phase1TotalPausedMs + pausedMs,
     },
   });
+  invalidateEventStateCache();
 
   getIO()?.to('global').emit('event:updated', {
     eventState,
@@ -487,6 +491,7 @@ router.post('/phase1/extend', async (req, res) => {
     where: { id: 'singleton' },
     data: { phase1EndsAt: newEndsAt },
   });
+  invalidateEventStateCache();
 
   getIO()?.to('global').emit('event:updated', {
     eventState,

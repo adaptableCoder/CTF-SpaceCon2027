@@ -271,27 +271,30 @@ router.post('/matches/:matchId/submit', requireTeam, submissionRateLimiter, asyn
   }
 
   // CORRECT: Atomically claim the win only if status is still PLAYING
-  const claimed = await prisma.$transaction(async (tx) => {
-    const updatedGame = await tx.knockoutGame.updateMany({
-      where: { id: activeGame.id, status: 'PLAYING' },
-      data: {
-        status: 'SOLVED',
-        winnerTeamId: teamId,
-      },
-    });
+  const claimed = await prisma.$transaction(
+    async (tx) => {
+      const updatedGame = await tx.knockoutGame.updateMany({
+        where: { id: activeGame.id, status: 'PLAYING' },
+        data: {
+          status: 'SOLVED',
+          winnerTeamId: teamId,
+        },
+      });
 
-    if (updatedGame.count === 0) {
-      return false;
-    }
+      if (updatedGame.count === 0) {
+        return false;
+      }
 
-    const isTeamA = teamId === match.teamAId;
-    await tx.knockoutMatch.update({
-      where: { id: matchId },
-      data: isTeamA ? { teamAScore: { increment: 1 } } : { teamBScore: { increment: 1 } },
-    });
+      const isTeamA = teamId === match.teamAId;
+      await tx.knockoutMatch.update({
+        where: { id: matchId },
+        data: isTeamA ? { teamAScore: { increment: 1 } } : { teamBScore: { increment: 1 } },
+      });
 
-    return true;
-  });
+      return true;
+    },
+    { maxWait: 10000, timeout: 15000 }
+  );
 
   if (!claimed) {
     res.status(409).json({ error: 'Opponent already solved this problem' });

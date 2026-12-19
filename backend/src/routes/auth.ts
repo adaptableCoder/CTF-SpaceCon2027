@@ -6,6 +6,7 @@ import { env } from '../config/env';
 import { prisma } from '../db/prisma';
 import { requireAuth, signToken } from '../middleware/auth';
 import { loginRateLimiter } from '../middleware/rateLimit';
+import { decryptSecret } from '../utils/crypto';
 
 const router = Router();
 
@@ -66,16 +67,22 @@ router.post('/login', loginRateLimiter, async (req, res) => {
     return;
   }
 
-  const valid = await bcrypt.compare(password, team.passwordHash);
+  const decrypted = decryptSecret(team.encryptedPassword);
+  const valid =
+    decrypted !== null
+      ? safeEqual(password, decrypted)
+      : await bcrypt.compare(password, team.passwordHash);
   if (!valid) {
     res.status(401).json({ error: 'Invalid credentials' });
     return;
   }
 
-  await prisma.team.update({
-    where: { id: team.id },
-    data: { lastLoginAt: new Date() },
-  });
+  void prisma.team
+    .update({
+      where: { id: team.id },
+      data: { lastLoginAt: new Date() },
+    })
+    .catch(() => {});
 
   const token = signToken({
     role: 'TEAM',
